@@ -1,0 +1,169 @@
+import os
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from typing import Dict, List, Tuple, Optional
+from ..env.grid_world import FEATURE_DIM, COST_DIM
+
+
+class GaussianMLPWorldModel(nn.Module):
+    """
+    MLP World Model with dual heads:
+    - Mean cost prediction mu(x)
+    - Aleatoric log-variance log_sigma^2(x)
+    """
+    def __init__(self, in_dim: int = FEATURE_DIM, out_dim: int = COST_DIM, hidden_dim: int = 48):
+        super().__init__()
+        self.trunk = nn.Sequential(
+            nn.Linear(in_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU()
+        )
+        self.mean_head = nn.Linear(hidden_dim, out_dim)
+        self.logvar_head = nn.Linear(hidden_dim, out_dim)
+
+    def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        h = self.trunk(x)
+        # Positive costs
+        mean = torch.nn.functional.softplus(self.mean_head(h)) + 0.1
+        logvar = torch.clamp(self.logvar_head(h), min=-4.0, max=2.0)
+        return mean, logvar
+
+
+class EnsembleWorldModel:
+    """
+    Deep Ensemble of Gaussian MLPs.
+    Predicts mean cost vector and calibrated uncertainty (epistemic + aleatoric).
+    Includes checkpoint persistence (save/load).
+    """
+    def __init__(
+        self,
+        num_models: int = 5,
+        in_dim: int = FEATURE_DIM,
+        out_dim: int = COST_DIM,
+        hidden_dim: int = 48,
+        lr: float = 2e-3
+    ):
+        self.num_models = num_models
+        self.in_dim = in_dim
+        self.out_dim = out_dim
+        self.hidden_dim = hidden_dim
+        self.models = [GaussianMLPWorldModel(in_dim, out_dim, hidden_dim) for _ in range(num_models)]
+        self.optimizers = [optim.Adam(m.parameters(), lr=lr, weight_decay=1e-5) for m in self.models]
+        
+        self.memory_features: List[np.ndarray] = []
+        self.memory_costs: List[np.ndarray] = []
+
+    def _gaussian_nll_loss(self, mean: torch.Tensor, logvar: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        inv_var = torch.exp(-logvar)
+        loss = 0.5 * (inv_var * (target - mean)**2 + logvar)
+        return torch.mean(loss)
+
+    def fit(
+        self,
+        features: np.ndarray,
+        costs: np.ndarray,
+        epochs: int = 50,
+        batch_size: int = 64
+    ):
+        X = torch.tensor(features, dtype=torch.float32)
+        Y = torch.tensor(costs, dtype=torch.float32)
+        n = len(X)
+        
+        for model, opt in zip(self.models, self.optimizers):
+            model.train()
+            for ep in range(epochs):
+                idx = np.random.choice(n, size=n, replace=True)
+                X_b, Y_b = X[idx], Y[idx]
+                
+                for i in range(0, n, batch_size):
+                    bx = X_b[i:i + batch_size]
+                    by = Y_b[i:i + batch_size]
+                    
+                    opt.zero_grad()
+                    mean, logvar = model(bx)
+                    loss = self._gaussian_nll_loss(mean, logvar, by)
+                    loss.backward()
+                    opt.step()
+
+    def predict(self, feat: np.ndarray) -> Tuple[np.ndarray, float]:
+        x = torch.tensor(feat, dtype=torch.float32).unsqueeze(0)
+        means = []
+        vars_aleatoric = []
+        with torch.no_grad():
+            for m in self.models:
+                m.eval()
+                mu, lv = m(x)
+                means.append(mu.squeeze(0).numpy())
+                vars_aleatoric.append(torch.exp(lv).squeeze(0).numpy())
+                
+        means = np.array(means)  # (num_models, 3)
+        mean_cost = np.mean(means, axis=0)
+        epistemic_var = np.var(means, axis=0)
+        aleatoric_var = np.mean(np.array(vars_aleatoric), axis=0)
+        
+        total_std = np.sqrt(epistemic_var + aleatoric_var)
+        uncertainty = float(np.mean(total_std))
+        return mean_cost, uncertainty
+
+    def predict_batch(self, feats: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        x = torch.tensor(feats, dtype=torch.float32)
+        means = []
+        vars_aleatoric = []
+        with torch.no_grad():
+            for m in self.models:
+                m.eval()
+                mu, lv = m(x)
+                means.append(mu.numpy())
+                vars_aleatoric.append(torch.exp(lv).numpy())
+                
+        means = np.array(means)  # (num_models, N, 3)
+        mean_costs = np.mean(means, axis=0)
+        epistemic_var = np.var(means, axis=0)
+        aleatoric_var = np.mean(np.array(vars_aleatoric), axis=0)
+        
+        total_std = np.sqrt(epistemic_var + aleatoric_var)
+        uncertainties = np.mean(total_std, axis=-1)
+        return mean_costs, uncertainties
+
+    def record_observation(self, feat: np.ndarray, true_cost: np.ndarray):
+        self.memory_features.append(feat)
+        self.memory_costs.append(true_cost)
+
+    def online_update(self, steps: int = 5, batch_size: int = 32):
+        if len(self.memory_features) < 10:
+            return
+        X = torch.tensor(np.array(self.memory_features[-100:]), dtype=torch.float32)
+        Y = torch.tensor(np.array(self.memory_costs[-100:]), dtype=torch.float32)
+        n = len(X)
+        
+        for model, opt in zip(self.models, self.optimizers):
+            model.train()
+            for _ in range(steps):
+                idx = np.random.choice(n, size=min(batch_size, n), replace=False)
+                opt.zero_grad()
+                mean, logvar = model(X[idx])
+                loss = self._gaussian_nll_loss(mean, logvar, Y[idx])
+                loss.backward()
+                opt.step()
+
+    def save(self, filepath: str):
+        """Saves all ensemble model weights to disk."""
+        os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
+        checkpoint = {
+            'num_models': self.num_models,
+            'in_dim': self.in_dim,
+            'out_dim': self.out_dim,
+            'hidden_dim': self.hidden_dim,
+            'state_dicts': [m.state_dict() for m in self.models]
+        }
+        torch.save(checkpoint, filepath)
+
+    def load(self, filepath: str):
+        """Loads ensemble model weights from disk."""
+        checkpoint = torch.load(filepath, map_location='cpu')
+        for m, s_dict in zip(self.models, checkpoint['state_dicts']):
+            m.load_state_dict(s_dict)
+            m.eval()
