@@ -27,7 +27,9 @@ class GaussianMLPWorldModel(nn.Module):
     def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         h = self.trunk(x)
         # Positive costs
-        mean = torch.nn.functional.softplus(self.mean_head(h)) + 0.1
+        mean = torch.nn.functional.softplus(self.mean_head(h)) + 0.1 #adding 0.1 or any small number here ensures the mean cost after the softplus fn remain lower bounded. 
+        # as if the raw output of the mean by the model is very negative then we would have mean cost rounded over to 0 . which breaks shortest path algorithms. 
+
         logvar = torch.clamp(self.logvar_head(h), min=-4.0, max=2.0)
         return mean, logvar
 
@@ -57,6 +59,12 @@ class EnsembleWorldModel:
         self.memory_costs: List[np.ndarray] = []
 
     def _gaussian_nll_loss(self, mean: torch.Tensor, logvar: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+
+        # We here are ASSUMING that p(C|X(features)) are independent of one another . (While not very apt for real worl problems)
+        # we do capture the cov between different components of C vector conditioned on X via the trunk layers. We model the mean the  vector
+        # but assume that the noise around that mean cost is independent of the noise around some other cost components mean.
+
+
         inv_var = torch.exp(-logvar)
         loss = 0.5 * (inv_var * (target - mean)**2 + logvar)
         return torch.mean(loss)
@@ -101,8 +109,8 @@ class EnsembleWorldModel:
                 
         means = np.array(means)  # (num_models, 3)
         mean_cost = np.mean(means, axis=0)
-        epistemic_var = np.var(means, axis=0)
-        aleatoric_var = np.mean(np.array(vars_aleatoric), axis=0)
+        epistemic_var = np.var(means, axis=0) # uncertainity in our ensembles decision (purely due to the models)
+        aleatoric_var = np.mean(np.array(vars_aleatoric), axis=0) # uncertaininty due to the natural uncertainity in the data itself
         
         total_std = np.sqrt(epistemic_var + aleatoric_var)
         uncertainty = float(np.mean(total_std))

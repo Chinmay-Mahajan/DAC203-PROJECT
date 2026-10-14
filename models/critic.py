@@ -6,16 +6,22 @@ from ..env.grid_world import GridGraph, COST_DIM, ACTION_DELTAS
 
 class ModelBasedDijkstraCritic:
     """
-    Model-Based Heuristic Critic (Core Keep Component).
-    Runs backward Dijkstra on the World Model's predicted edge costs to provide
-    ideal point cost-to-go lower bound vectors for multi-objective search.
+    Model-Based Precomputed Cost-to-Go Critic.
+    Before the search begins, it precomputes the remaining cost-to-go for all nodes
+    using backward Dijkstra on the edge costs predicted by the World Model.
+    During depth-limited search, leaf nodes retrieve cost-to-go via instant O(1) table lookup.
     """
     def __init__(self):
-        # Cache per (graph_id, goal)
+        # Cache of precomputed cost-to-go tables per (graph_id, goal)
         self.cached_tables: Dict[Tuple[int, Tuple[int, int]], Dict[Tuple[int, int], np.ndarray]] = {}
 
-    def compute_table(self, graph: GridGraph, world_model) -> Dict[Tuple[int, int], np.ndarray]:
-        """Runs backward Dijkstra from goal on world model's predicted costs."""
+    def precompute(self, graph: GridGraph, world_model) -> Dict[Tuple[int, int], np.ndarray]:
+        """
+        Explicitly precomputes cost-to-go at all nodes before search begins:
+        1. Predicts edge costs across the map using the World Model.
+        2. Solves backward Dijkstra from the goal for each objective (time, energy, risk).
+        3. Stores an O(1) lookup table: node -> [min_time, min_energy, min_risk].
+        """
         cache_key = (graph.seed, graph.goal)
         if cache_key in self.cached_tables:
             return self.cached_tables[cache_key]
@@ -35,7 +41,7 @@ class ModelBasedDijkstraCritic:
                 for action, (dr, dc) in ACTION_DELTAS.items():
                     u = (r - dr, c - dc)
                     if 0 <= u[0] < graph.height and 0 <= u[1] < graph.width:
-                        # Edge is (u, curr)
+                        # Edge (u, curr) in forward direction
                         feat = graph.get_edge_features(u, curr)
                         pred_cost, _ = world_model.predict(feat)
                         cost_val = float(pred_cost[obj])
@@ -57,13 +63,27 @@ class ModelBasedDijkstraCritic:
         self.cached_tables[cache_key] = table
         return table
 
+    def compute_table(self, graph: GridGraph, world_model) -> Dict[Tuple[int, int], np.ndarray]:
+        """Alias for precompute."""
+        return self.precompute(graph, world_model)
+
     def predict_vector(
         self,
         node: Tuple[int, int],
         graph: GridGraph,
-        world_model
+        world_model=None
     ) -> np.ndarray:
+        """
+        O(1) Leaf evaluation: returns precomputed cost-to-go vector for node.
+        If node is the goal, cost-to-go is strictly [0, 0, 0].
+        """
         if node == graph.goal:
             return np.zeros(COST_DIM, dtype=np.float32)
-        table = self.compute_table(graph, world_model)
+            
+        cache_key = (graph.seed, graph.goal)
+        if cache_key in self.cached_tables:
+            table = self.cached_tables[cache_key]
+        else:
+            table = self.precompute(graph, world_model)
+            
         return table.get(node, np.ones(COST_DIM, dtype=np.float32) * 50.0).copy()

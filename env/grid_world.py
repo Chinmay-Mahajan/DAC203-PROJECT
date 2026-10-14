@@ -68,7 +68,8 @@ class GridGraph:
         self.rng = np.random.RandomState(seed)
 
         # Generate cell features:
-        # Terrain classes: 0=Highway (30%), 1=Rough (30%), 2=Marsh (20%), 3=Hazard (20%)
+        # Terrain classes: 0=Highway (35%), 1=Rough (30%), 2=Marsh (20%), 3=Hazard (15%) 
+        #  prob of the terrain types. , we test on a similar env . as this training env.
         p_terrain = [0.35, 0.30, 0.20, 0.15]
         self.terrain_map = self.rng.choice(4, size=(height, width), p=p_terrain)
         self.elevation_map = self.rng.uniform(0.0, 1.0, size=(height, width)).astype(np.float32)

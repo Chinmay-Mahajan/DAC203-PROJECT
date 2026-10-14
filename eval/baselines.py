@@ -40,6 +40,8 @@ def run_episode(
     cached_plans = []
     first_actions_history = []
     action_switches = 0
+    # Explicitly precompute cost-to-go at all nodes before search begins
+    critic.precompute(graph, world_model)
 
     while curr_node != graph.goal and step_idx < max_steps:
         # Context for policy
@@ -153,33 +155,55 @@ def make_iterative_deepening_policy(eps: float = 0.05):
     return policy
 
 
-def make_dqn_policy(agent, eps: float = 0.05):
-    """RL Meta-controller policy."""
-    def policy(ctx):
-        # Build 11-dim state
-        w = ctx['weights']
-        prev_w = ctx['prev_weights']
-        w_deep = ctx['w_last_deep']
-        node = ctx['node']
-        graph = ctx['graph']
-        wm = ctx['world_model']
+def build_meta_state(ctx: dict, state_tracker: dict, scale_invariant: bool = True) -> np.ndarray:
+    """Builds 11-dimensional state vector (scale-invariant or legacy)."""
+    w = ctx['weights']
+    prev_w = ctx['prev_weights']
+    w_deep = ctx['w_last_deep']
+    node = ctx['node']
+    graph = ctx['graph']
+    wm = ctx['world_model']
 
-        drift_deep = float(np.linalg.norm(w - w_deep))
-        drift_step = float(np.linalg.norm(w - prev_w))
-        dist = float(graph.manhattan_dist(node, graph.goal)) / max(1.0, float(graph.height + graph.width))
-        step_prog = float(ctx['step']) / 40.0
+    drift_deep = float(np.linalg.norm(w - w_deep))
+    drift_step = float(np.linalg.norm(w - prev_w))
 
-        out_edges = graph.get_neighbors(node)
-        if out_edges:
-            uncs = [wm.predict(graph.get_edge_features(node, v))[1] for v, _ in out_edges]
-            local_unc = float(np.mean(uncs))
-        else:
-            local_unc = 0.0
+    out_edges = graph.get_neighbors(node)
+    if out_edges:
+        uncs = [wm.predict(graph.get_edge_features(node, v))[1] for v, _ in out_edges]
+        local_unc = float(np.mean(uncs))
+    else:
+        local_unc = 0.0
 
+    norm_since_deep = min(1.0, float(ctx['steps_since_deep']) / 10.0)
+    has_cache = float(len(ctx['cached_plans']) > 0)
+
+    dist_to_goal = graph.manhattan_dist(node, graph.goal)
+    if dist_to_goal < state_tracker['best_dist']:
+        state_tracker['best_dist'] = dist_to_goal
+        state_tracker['stagnant_steps'] = 0
+    else:
+        state_tracker['stagnant_steps'] += 1
+
+    if scale_invariant:
+        local_goal_dist = min(1.0, float(dist_to_goal) / 8.0)
+        local_stagnation = min(1.0, float(state_tracker['stagnant_steps']) / 5.0)
+        norm_exp = min(1.0, float(ctx['last_expansions']) / 80.0)
+        state = np.array([
+            w[0], w[1], w[2],
+            drift_deep,
+            drift_step,
+            local_goal_dist,
+            local_stagnation,
+            local_unc,
+            norm_exp,
+            norm_since_deep,
+            has_cache
+        ], dtype=np.float32)
+    else:
+        dist = float(dist_to_goal) / max(1.0, float(graph.height + graph.width))
+        max_est_steps = max(40.0, float(graph.height + graph.width) * 1.25)
+        step_prog = min(1.0, float(ctx['step']) / max_est_steps)
         norm_exp = min(1.0, float(ctx['last_expansions']) / 100.0)
-        norm_since_deep = min(1.0, float(ctx['steps_since_deep']) / 10.0)
-        has_cache = float(len(ctx['cached_plans']) > 0)
-
         state = np.array([
             w[0], w[1], w[2],
             drift_deep,
@@ -192,8 +216,31 @@ def make_dqn_policy(agent, eps: float = 0.05):
             has_cache
         ], dtype=np.float32)
 
+    return state
+
+
+def make_dqn_policy(agent, eps: float = 0.05, scale_invariant: bool = True):
+    """Double DQN Meta-controller policy."""
+    state_tracker = {'best_dist': float('inf'), 'stagnant_steps': 0}
+
+    def policy(ctx):
+        state = build_meta_state(ctx, state_tracker, scale_invariant=scale_invariant)
         action_idx = agent.select_action(state, epsilon=0.0)
         H_val, eps_val = ACTION_MENU[action_idx]
         return (H_val, eps_val)
 
     return policy
+
+
+def make_ppo_policy(agent, scale_invariant: bool = True):
+    """PPO Meta-controller policy."""
+    state_tracker = {'best_dist': float('inf'), 'stagnant_steps': 0}
+
+    def policy(ctx):
+        state = build_meta_state(ctx, state_tracker, scale_invariant=scale_invariant)
+        action_idx, _, _ = agent.select_action(state, deterministic=True)
+        H_val, eps_val = ACTION_MENU[action_idx]
+        return (H_val, eps_val)
+
+    return policy
+

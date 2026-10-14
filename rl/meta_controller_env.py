@@ -34,7 +34,8 @@ class MetaControllerEnv:
         critic: Any,
         compute_penalty_lambda: float = 0.02,
         ref_expansions: float = 100.0,
-        max_steps_per_episode: int = 40
+        max_steps_per_episode: int = 40,
+        scale_invariant: bool = True
     ):
         self.graphs = graphs
         self.drift_generators = drift_generators
@@ -43,6 +44,7 @@ class MetaControllerEnv:
         self.compute_penalty_lambda = compute_penalty_lambda
         self.ref_expansions = ref_expansions
         self.max_steps_per_episode = max_steps_per_episode
+        self.scale_invariant = scale_invariant
 
         # Cache oracles per graph
         self.oracles = [TrueCostOracle(g) for g in graphs]
@@ -52,6 +54,8 @@ class MetaControllerEnv:
         self.current_drift_idx = 0
         self.current_node = (0, 0)
         self.current_step = 0
+        self.best_dist_to_goal = 0
+        self.stagnant_steps = 0
         self.current_weights = np.array([0.33, 0.33, 0.34], dtype=np.float32)
         self.prev_weights = self.current_weights.copy()
         self.weights_at_last_deep_search = self.current_weights.copy()
@@ -76,6 +80,8 @@ class MetaControllerEnv:
 
         self.current_node = graph.start
         self.current_step = 0
+        self.best_dist_to_goal = graph.manhattan_dist(self.current_node, graph.goal)
+        self.stagnant_steps = 0
         self.current_weights = drift_gen.reset()
         self.prev_weights = self.current_weights.copy()
         self.weights_at_last_deep_search = self.current_weights.copy()
@@ -99,12 +105,6 @@ class MetaControllerEnv:
         # 3. Step-to-step weight drift (1)
         drift_step = float(np.linalg.norm(w - self.prev_weights))
         
-        # 4. Normalized distance to goal (1)
-        dist = float(graph.manhattan_dist(self.current_node, graph.goal)) / max(1.0, float(graph.height + graph.width))
-        
-        # 5. Normalized step progress (1)
-        step_prog = float(self.current_step) / float(self.max_steps_per_episode)
-        
         # 6. Local world-model uncertainty around current node (1)
         # Average uncertainty of outgoing edges
         out_edges = graph.get_neighbors(self.current_node)
@@ -118,24 +118,49 @@ class MetaControllerEnv:
         else:
             local_unc = 0.0
             
-        # 7. Last search expansions normalized (1)
-        norm_exp = min(1.0, float(self.last_expansions) / self.ref_expansions)
-        
         # 8. Normalized steps since last deep search (1)
         norm_since_deep = min(1.0, float(self.steps_since_deep_search) / 10.0)
-        
-        # 9. Extra stability features: norm of current weights
-        state = np.array([
-            w[0], w[1], w[2],
-            drift_deep,
-            drift_step,
-            dist,
-            step_prog,
-            local_unc,
-            norm_exp,
-            norm_since_deep,
-            float(len(self.cached_plans) > 0)
-        ], dtype=np.float32)
+        has_cache = float(len(self.cached_plans) > 0)
+
+        if self.scale_invariant:
+            # Scale-invariant localized features:
+            # 4. Local goal proximity: Is goal within reach of local lookahead horizon H <= 8?
+            local_goal_dist = min(1.0, float(graph.manhattan_dist(self.current_node, graph.goal)) / 8.0)
+            
+            # 5. Local stagnation: measures if agent is stuck in local basin or making steady forward progress
+            local_stagnation = min(1.0, float(self.stagnant_steps) / 5.0)
+            
+            # 7. Local expansions normalized against local lookahead bound (80)
+            norm_exp = min(1.0, float(self.last_expansions) / 80.0)
+            
+            state = np.array([
+                w[0], w[1], w[2],
+                drift_deep,
+                drift_step,
+                local_goal_dist,
+                local_stagnation,
+                local_unc,
+                norm_exp,
+                norm_since_deep,
+                has_cache
+            ], dtype=np.float32)
+        else:
+            # Legacy scale-dependent features
+            dist = float(graph.manhattan_dist(self.current_node, graph.goal)) / max(1.0, float(graph.height + graph.width))
+            step_prog = float(self.current_step) / float(self.max_steps_per_episode)
+            norm_exp = min(1.0, float(self.last_expansions) / self.ref_expansions)
+            state = np.array([
+                w[0], w[1], w[2],
+                drift_deep,
+                drift_step,
+                dist,
+                step_prog,
+                local_unc,
+                norm_exp,
+                norm_since_deep,
+                has_cache
+            ], dtype=np.float32)
+
         return state
 
     def step(self, action_idx: int) -> Tuple[np.ndarray, float, bool, dict]:
@@ -197,6 +222,13 @@ class MetaControllerEnv:
 
         self.current_node = next_node
         self.current_step += 1
+
+        dist_now = graph.manhattan_dist(self.current_node, graph.goal)
+        if dist_now < self.best_dist_to_goal:
+            self.best_dist_to_goal = dist_now
+            self.stagnant_steps = 0
+        else:
+            self.stagnant_steps += 1
 
         # Check termination
         done = (self.current_node == graph.goal) or (self.current_step >= self.max_steps_per_episode)

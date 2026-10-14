@@ -22,19 +22,18 @@ class TrueCostOracle:
         self.ideal_cost_to_go: Dict[Tuple[int, int], np.ndarray] = {}
         self._compute_reverse_dijkstra()
 
-        # 2. Compute exact Pareto fronts from every node to goal
-        # Mapping: node -> list of (cost_vector, first_action, path)
+        # 2. Compute exact Pareto fronts from every node to goal for small graphs (<= 144 nodes)
         self.node_pareto_completions: Dict[Tuple[int, int], List[Tuple[np.ndarray, int, List[Tuple[int, int]]]]] = {}
-        self._compute_all_pareto_completions()
+        if self.graph.height * self.graph.width <= 144:
+            self._compute_all_pareto_completions()
 
         # 3. Graph-wide normalization bounds (ideal and nadir)
         self.z_ideal = np.array([self.ideal_cost_to_go[self.start][i] for i in range(COST_DIM)], dtype=np.float32)
-        # Compute nadir from the Pareto front of the start node
         start_front = [c for c, _, _ in self.node_pareto_completions.get(self.start, [])]
         if len(start_front) > 0:
             self.z_nadir = np.max(np.array(start_front), axis=0).astype(np.float32)
         else:
-            self.z_nadir = self.z_ideal + 10.0
+            self.z_nadir = self.z_ideal + max(10.0, float(self.graph.height + self.graph.width))
 
         # Ensure nadir > ideal
         self.z_nadir = np.maximum(self.z_nadir, self.z_ideal + 1.0)
@@ -183,11 +182,15 @@ class TrueCostOracle:
 
         completions = self.node_pareto_completions.get(node, [])
         if not completions:
-            # Fallback if no precomputed path: calculate 1-step cost + ideal cost-to-go
-            next_node, step_cost = self.graph.get_step_cost(node, action)
-            est_cost = step_cost + self.ideal_cost_to_go[next_node]
-            score = self.tchebycheff_score(est_cost, w)
-            return 0.0, score, score
+            scores = []
+            for a in range(4):
+                next_node, step_cost = self.graph.get_step_cost(node, a)
+                est_cost = step_cost + self.ideal_cost_to_go[next_node]
+                scores.append(self.tchebycheff_score(est_cost, w))
+            best_overall_score = min(scores)
+            chosen_action_score = scores[action]
+            regret = max(0.0, chosen_action_score - best_overall_score)
+            return float(regret), float(chosen_action_score), float(best_overall_score)
 
         # Best overall completion score
         best_overall_score = float('inf')
@@ -223,7 +226,12 @@ class TrueCostOracle:
             return 0
         completions = self.node_pareto_completions.get(node, [])
         if not completions:
-            return 0
+            scores = []
+            for a in range(4):
+                next_node, step_cost = self.graph.get_step_cost(node, a)
+                est_cost = step_cost + self.ideal_cost_to_go[next_node]
+                scores.append(self.tchebycheff_score(est_cost, w))
+            return int(np.argmin(scores))
         best_score = float('inf')
         best_act = 0
         for c, act, _ in completions:

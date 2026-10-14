@@ -7,13 +7,16 @@ __all__ = [
     "GaussianMLPWorldModel",
     "EnsembleWorldModel",
     "ModelBasedDijkstraCritic",
+    "PPOMetaControllerAgent",
     "load_saved_world_model",
-    "load_saved_meta_controller"
+    "load_saved_meta_controller",
+    "load_saved_ppo_meta_controller"
 ]
 
 MODELS_DIR = os.path.dirname(os.path.abspath(__file__))
 WORLD_MODEL_CHECKPOINT_PATH = os.path.join(MODELS_DIR, "world_model_ensemble.pt")
 DQN_CHECKPOINT_PATH = os.path.join(MODELS_DIR, "dqn_meta_controller.pt")
+PPO_CHECKPOINT_PATH = os.path.join(MODELS_DIR, "ppo_meta_controller.pt")
 
 
 def load_saved_world_model(path: str = WORLD_MODEL_CHECKPOINT_PATH) -> EnsembleWorldModel:
@@ -31,3 +34,13 @@ def load_saved_meta_controller(path: str = DQN_CHECKPOINT_PATH):
     if os.path.exists(path):
         agent.load(path)
     return agent
+
+
+def load_saved_ppo_meta_controller(path: str = PPO_CHECKPOINT_PATH):
+    """Convenience helper to load the trained PPO agent from models/."""
+    from .ppo_meta_controller import PPOMetaControllerAgent
+    agent = PPOMetaControllerAgent()
+    if os.path.exists(path):
+        agent.load(path)
+    return agent
+
