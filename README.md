@@ -109,10 +109,10 @@ Every test conducted in this project addressed a specific theoretical or archite
 * **Architectural Changes Made**:
   - Completely re-engineered the state representation to be 100% scale-invariant:
     - Replaced raw coordinates with normalized distance-to-goal: $\bar{d} = d / \max(H, W) \in [0, \sqrt{2}]$.
-    - Added step progress ratio: $s_{\text{prog}} = \text{step} / \text{max\_steps} \in [0, 1]$.
+    - Added step progress ratio: $s_{\text{prog}} = t / T_{\max} \in [0, 1]$ (ratio of current step $t$ to maximum mission horizon $T_{\max}$).
     - Added relative preference shift: $\|\Delta \mathbf{w}\|_1 = \|\mathbf{w}_t - \mathbf{w}_{t-1}\|_1 \in [0, 2]$.
-    - Added shift since last deep search: $\|\mathbf{w}_t - \mathbf{w}_{\text{last\_deep}}\|_1 \in [0, 2]$.
-    - Added localized progress stagnation indicator: $\text{stagnant\_steps} / 5.0 \in [0, 1]$.
+    - Added shift since last deep search: $\|\mathbf{w}_t - \mathbf{w}_{\text{deep}}\|_1 \in [0, 2]$ (measuring preference drift since the last $H \ge 4$ search).
+    - Added localized progress stagnation indicator: $n_{\text{stagnant}} / 5.0 \in [0, 1]$ (tracking consecutive non-improving steps).
 * **Intuition Behind the Outcome**:
   - Neural networks are function approximators bounded by their training support. Scale-invariance ensures that whether the grid has $100$ nodes or $10{,}000$ nodes, the state vector resides in the exact same compact hypercube $[0, 1]^8$.
 
@@ -275,7 +275,7 @@ To understand the core mechanics without needing to visualize complex math, here
 
 4. **The Dynamic Gear Shift: Sensing Stagnation & Escalating to $H=8$**:
    - As the agent stalls at the wall, its distance-to-goal stops improving.
-   - The 8D scale-invariant state vector registers this stall via the `local_stagnation` indicator ($\text{stagnant\_steps} / 5.0$), which ramps up from $0.0 \to 0.4 \to 0.6 \to 1.0$.
+   - The 8D scale-invariant state vector registers this stall via the `local_stagnation` indicator ($n_{\text{stagnant}} / 5.0$), which ramps up from $0.0 \to 0.4 \to 0.6 \to 1.0$.
    - Sensed by the RL Meta-Controller, the agent downshifts: it dynamically escalates from $H=0$ up to **$H=8$**!
    - Under $H=8$, [`TruncatedMOASearch`](WORLD_MODEL_INTEGRATION/planner/truncated_moa.py) expands an 8-step combinatorial tree deep enough to reach out of the mouth, clear the corner of the wall, and connect to the open highway outside.
    - Even though the initial moves of this plan go backward (temporarily paying local cost), the total 8-step path evaluated at the leaf $g(\text{path}) + h(\text{leaf})$ is vastly cheaper than banging against the wall.
@@ -406,7 +406,7 @@ Goal Reached at (59, 59) with 0.0005 regret and 0.77s total execution time!
 ### Test 9: Full 7D Environmental Feature Drift Stress-Test (OOD Generalization)
 
 * **Objective & Setup**:
-  - Test zero-shot generalization of both the Deep Ensemble World Model and the Adaptive PPO Meta-Controller when all 7 environmental feature dimensions ($d_0..d_6$: slope gradient, elevation, surface friction/roughness, marsh impedance, hazard level, atmospheric weather drag, ground firmness) drift simultaneously out-of-distribution (OOD).
+  - Test zero-shot generalization of both the Deep Ensemble World Model and the Adaptive PPO Meta-Controller when all 7 environmental feature dimensions ($d_0, \dots, d_6$: slope gradient, elevation, surface friction/roughness, marsh impedance, hazard level, atmospheric weather drag, ground firmness) drift simultaneously out-of-distribution (OOD).
   - Evaluated on a large $72 \times 72$ grid ($5{,}184$ nodes, $20{,}448$ edges, Seed 201) under continuous Periodic Oscillation preference drift ($T=16$).
   - No retraining of the world model or the RL policy was performed.
 
@@ -491,7 +491,7 @@ To thoroughly stress-test the spatial generalization of the system beyond standa
 
 ---
 
-### Teammate Viva Defense Guide: Handling Deep Obstacles ($D > 8$)
+### Teammate Viva Defense Guide: Handling Deep Obstacles (D > 8)
 
 > [!WARNING]
 > **CRITICAL ARCHITECTURAL BOUNDARY & VIVA DEFENSE PREPARATION**
@@ -503,7 +503,7 @@ To thoroughly stress-test the spatial generalization of the system beyond standa
 
 ---
 
-#### 1. Why Increasing $H$ to 16 or 20 Is Mathematically Infeasible (The Pareto Explosion)
+#### 1. Why Increasing H to 16 or 20 Is Mathematically Infeasible (The Pareto Explosion)
 
 In single-objective A*, expanding deeper nodes simply updates scalar distances. In **Multi-Objective A* (MOA\*)**, every expanded node maintains a **non-dominated frontier set of cost vectors** $\mathcal{F}(v) = \{\mathbf{c}_1, \mathbf{c}_2, \dots\}$.
 
