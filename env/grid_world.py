@@ -137,3 +137,47 @@ class GridGraph:
 
     def euclidean_dist(self, u: Tuple[int, int], v: Tuple[int, int]) -> float:
         return float(np.sqrt((u[0] - v[0])**2 + (u[1] - v[1])**2))
+
+
+class DeceptiveUTrapGridGraph(GridGraph):
+    """
+    Grid graph featuring an unmodeled U-shaped cul-de-sac trap:
+    - Bottom wall at row 25, cols 12 to 35 (24 cells wide)
+    - Left wall at col 12, rows 21 to 25 (depth 4 cells)
+    - Right wall at col 35, rows 21 to 25 (depth 4 cells)
+    - Cul-de-sac mouth opens North at row 20
+    """
+    def __init__(self, height: int = 60, width: int = 60, seed: int = 777):
+        super().__init__(height=height, width=width, start=(0, 0), goal=(height - 1, width - 1), seed=seed)
+        self.wall_cells = set()
+        self.r_bottom = 25
+        self.r_top = 21
+        self.c_left = 12
+        self.c_right = 35
+
+        # Bottom wall
+        for c in range(self.c_left, self.c_right + 1):
+            self.wall_cells.add((self.r_bottom, c))
+        # Left wall
+        for r in range(self.r_top, self.r_bottom + 1):
+            self.wall_cells.add((r, self.c_left))
+        # Right wall
+        for r in range(self.r_top, self.r_bottom + 1):
+            self.wall_cells.add((r, self.c_right))
+
+        # Filter out edges leading into impassable wall cells
+        for u in list(self.edges.keys()):
+            self.edges[u] = [(v, a) for (v, a) in self.edges[u] if v not in self.wall_cells]
+        for w in self.wall_cells:
+            self.edges[w] = []
+
+    def get_step_cost(self, u: Tuple[int, int], action: int) -> Tuple[Tuple[int, int], np.ndarray]:
+        dr, dc = ACTION_DELTAS[action]
+        nr, nc = u[0] + dr, u[1] + dc
+        v = (nr, nc)
+        if 0 <= nr < self.height and 0 <= nc < self.width and v not in self.wall_cells:
+            return v, self.get_true_cost(u, v)
+        else:
+            # Hit impassable wall: remain in place with penalty cost
+            return u, np.array([5.0, 5.0, 5.0], dtype=np.float32)
+

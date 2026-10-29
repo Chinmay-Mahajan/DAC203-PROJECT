@@ -73,28 +73,91 @@ class EnsembleWorldModel:
         self,
         features: np.ndarray,
         costs: np.ndarray,
+        val_features: Optional[np.ndarray] = None,
+        val_costs: Optional[np.ndarray] = None,
         epochs: int = 50,
-        batch_size: int = 64
-    ):
+        batch_size: int = 64,
+        verbose: bool = False,
+        callback: Optional[callable] = None
+    ) -> Dict[str, List[float]]:
+        """
+        Trains the Deep Ensemble on features -> costs.
+        Tracks and returns training and validation loss/MSE curves per epoch.
+        """
         X = torch.tensor(features, dtype=torch.float32)
         Y = torch.tensor(costs, dtype=torch.float32)
         n = len(X)
-        
-        for model, opt in zip(self.models, self.optimizers):
-            model.train()
-            for ep in range(epochs):
+
+        has_val = val_features is not None and val_costs is not None
+        if has_val:
+            X_val = torch.tensor(val_features, dtype=torch.float32)
+            Y_val = torch.tensor(val_costs, dtype=torch.float32)
+
+        history = {
+            'train_loss': [],
+            'val_loss': [],
+            'train_mse': [],
+            'val_mse': []
+        }
+
+        for ep in range(epochs):
+            ep_train_losses = []
+            ep_train_mses = []
+
+            for model, opt in zip(self.models, self.optimizers):
+                model.train()
                 idx = np.random.choice(n, size=n, replace=True)
                 X_b, Y_b = X[idx], Y[idx]
-                
+
+                batch_losses = []
                 for i in range(0, n, batch_size):
                     bx = X_b[i:i + batch_size]
                     by = Y_b[i:i + batch_size]
-                    
+
                     opt.zero_grad()
                     mean, logvar = model(bx)
                     loss = self._gaussian_nll_loss(mean, logvar, by)
                     loss.backward()
                     opt.step()
+                    batch_losses.append(loss.item())
+
+                ep_train_losses.append(np.mean(batch_losses))
+
+            # Evaluate training metrics after epoch
+            mean_train_loss = float(np.mean(ep_train_losses))
+            history['train_loss'].append(mean_train_loss)
+
+            # Evaluate Train MSE using ensemble mean
+            preds_train, _ = self.predict_batch(features[:min(2000, n)])
+            train_mse = float(np.mean((preds_train - costs[:min(2000, n)])**2))
+            history['train_mse'].append(train_mse)
+
+            if has_val:
+                val_losses = []
+                for model in self.models:
+                    model.eval()
+                    with torch.no_grad():
+                        v_mean, v_logvar = model(X_val)
+                        v_loss = self._gaussian_nll_loss(v_mean, v_logvar, Y_val)
+                        val_losses.append(v_loss.item())
+                mean_val_loss = float(np.mean(val_losses))
+                history['val_loss'].append(mean_val_loss)
+
+                preds_val, _ = self.predict_batch(val_features[:min(2000, len(val_features))])
+                val_mse = float(np.mean((preds_val - val_costs[:min(2000, len(val_features))])**2))
+                history['val_mse'].append(val_mse)
+            else:
+                mean_val_loss = mean_train_loss
+                val_mse = train_mse
+
+            if verbose and (ep % 5 == 0 or ep == epochs - 1):
+                val_str = f" | Val NLL: {mean_val_loss:.4f} | Val MSE: {val_mse:.4f}" if has_val else ""
+                print(f"Epoch {ep+1:2d}/{epochs:2d} -> Train NLL: {mean_train_loss:.4f} | Train MSE: {train_mse:.4f}{val_str}")
+
+            if callback is not None:
+                callback(ep, history)
+
+        return history
 
     def predict(self, feat: np.ndarray) -> Tuple[np.ndarray, float]:
         x = torch.tensor(feat, dtype=torch.float32).unsqueeze(0)

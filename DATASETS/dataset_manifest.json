@@ -1,0 +1,146 @@
+[
+  {
+    "dataset_name": "WM_TRAIN_MAP_1",
+    "grid_dimensions": "72x72",
+    "num_nodes": 5184,
+    "num_directed_edges": 20448,
+    "random_seed": 101,
+    "feature_dim": 7,
+    "cost_dim": 3,
+    "noise_std": 0.15,
+    "terrain_class_counts": {
+      "Highway": 7037,
+      "Rough": 6184,
+      "Marsh": 4069,
+      "Hazard": 3158
+    },
+    "target_costs_mean": [
+      2.0261,
+      3.1457,
+      2.3997
+    ],
+    "target_costs_std": [
+      0.9846,
+      1.6032,
+      1.5796
+    ],
+    "target_costs_min": [
+      0.2679,
+      0.5256,
+      0.1
+    ],
+    "target_costs_max": [
+      4.766,
+      7.6564,
+      7.4116
+    ]
+  },
+  {
+    "dataset_name": "WM_TRAIN_MAP_2",
+    "grid_dimensions": "72x72",
+    "num_nodes": 5184,
+    "num_directed_edges": 20448,
+    "random_seed": 102,
+    "feature_dim": 7,
+    "cost_dim": 3,
+    "noise_std": 0.15,
+    "terrain_class_counts": {
+      "Highway": 7217,
+      "Rough": 6044,
+      "Marsh": 3964,
+      "Hazard": 3223
+    },
+    "target_costs_mean": [
+      2.0031,
+      3.1021,
+      2.4194
+    ],
+    "target_costs_std": [
+      0.9766,
+      1.5932,
+      1.6072
+    ],
+    "target_costs_min": [
+      0.3108,
+      0.5475,
+      0.1
+    ],
+    "target_costs_max": [
+      4.889,
+      7.5926,
+      7.3176
+    ]
+  },
+  {
+    "dataset_name": "WM_TEST_MAP_5K",
+    "grid_dimensions": "72x72",
+    "num_nodes": 5184,
+    "num_directed_edges": 20448,
+    "random_seed": 201,
+    "feature_dim": 7,
+    "cost_dim": 3,
+    "noise_std": 0.15,
+    "terrain_class_counts": {
+      "Highway": 7217,
+      "Rough": 6314,
+      "Marsh": 4130,
+      "Hazard": 2787
+    },
+    "target_costs_mean": [
+      2.0403,
+      3.1698,
+      2.327
+    ],
+    "target_costs_std": [
+      0.9857,
+      1.5966,
+      1.5466
+    ],
+    "target_costs_min": [
+      0.36,
+      0.5288,
+      0.1
+    ],
+    "target_costs_max": [
+      4.679,
+      7.5201,
+      7.2739
+    ]
+  },
+  {
+    "dataset_name": "RL_TEST_MAP_6.4K",
+    "grid_dimensions": "80x80",
+    "num_nodes": 6400,
+    "num_directed_edges": 25280,
+    "random_seed": 305,
+    "feature_dim": 7,
+    "cost_dim": 3,
+    "noise_std": 0.15,
+    "terrain_class_counts": {
+      "Highway": 8789,
+      "Rough": 7553,
+      "Marsh": 5194,
+      "Hazard": 3744
+    },
+    "target_costs_mean": [
+      2.0237,
+      3.16,
+      2.367
+    ],
+    "target_costs_std": [
+      0.9829,
+      1.6101,
+      1.5747
+    ],
+    "target_costs_min": [
+      0.3203,
+      0.5273,
+      0.1
+    ],
+    "target_costs_max": [
+      4.7838,
+      7.8038,
+      7.2652
+    ]
+  }
+]
