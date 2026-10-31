@@ -106,3 +106,43 @@ class PeriodicOscillationDrift(PreferenceDriftGenerator):
         raw = np.array([w_time, w_energy, w_risk], dtype=np.float32)
         self.current_weights = project_to_simplex(raw).astype(np.float32)
         return self.current_weights.copy()
+
+
+class RiskAverseDrift(PreferenceDriftGenerator):
+    """
+    Held-out test drift: Safety and risk avoidance weight surges upward to 0.85.
+    Never seen during meta-controller RL training.
+    """
+    def __init__(self, initial_weights: Optional[np.ndarray] = None, seed: int = 42):
+        super().__init__(initial_weights, seed)
+
+    def reset(self, initial_weights: Optional[np.ndarray] = None):
+        self.step_idx = 0
+        self.current_weights = np.array([0.45, 0.35, 0.20], dtype=np.float32)
+        return self.current_weights.copy()
+
+    def step(self, **kwargs) -> np.ndarray:
+        self.step_idx += 1
+        factor = min(1.0, self.step_idx / 25.0)
+        w_risk = 0.20 + 0.65 * factor
+        rem = 1.0 - w_risk
+        w_time = rem * 0.5
+        w_energy = rem * 0.5
+        self.current_weights = np.array([w_time, w_energy, w_risk], dtype=np.float32)
+        return self.current_weights.copy()
+
+
+class StaticBalancedDrift(PreferenceDriftGenerator):
+    """Stationary baseline: Constant balanced trade-off weights [0.333, 0.333, 0.334]."""
+    def __init__(self, initial_weights: Optional[np.ndarray] = None, seed: int = 42):
+        super().__init__(initial_weights, seed)
+        self.current_weights = np.array([0.333, 0.333, 0.334], dtype=np.float32)
+
+    def reset(self, initial_weights: Optional[np.ndarray] = None):
+        self.step_idx = 0
+        self.current_weights = np.array([0.333, 0.333, 0.334], dtype=np.float32)
+        return self.current_weights.copy()
+
+    def step(self, **kwargs) -> np.ndarray:
+        self.step_idx += 1
+        return self.current_weights.copy()

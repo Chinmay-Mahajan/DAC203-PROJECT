@@ -125,11 +125,14 @@ class GridGraph:
     def get_step_cost(self, u: Tuple[int, int], action: int) -> Tuple[Tuple[int, int], np.ndarray]:
         dr, dc = ACTION_DELTAS[action]
         nr, nc = u[0] + dr, u[1] + dc
+        v = (nr, nc)
+        # Impassable barrier wall check
+        if hasattr(self, 'wall_cells') and v in self.wall_cells:
+            return u, np.array([5.0, 5.0, 5.0], dtype=np.float32)
         if 0 <= nr < self.height and 0 <= nc < self.width:
-            v = (nr, nc)
             return v, self.get_true_cost(u, v)
         else:
-            # Invalid move (hit wall): stay at u with large penalty
+            # Invalid move (hit outer grid boundary): stay at u with large penalty
             return u, np.array([5.0, 5.0, 5.0], dtype=np.float32)
 
     def manhattan_dist(self, u: Tuple[int, int], v: Tuple[int, int]) -> int:
@@ -180,4 +183,106 @@ class DeceptiveUTrapGridGraph(GridGraph):
         else:
             # Hit impassable wall: remain in place with penalty cost
             return u, np.array([5.0, 5.0, 5.0], dtype=np.float32)
+
+
+class AllTerrainBiomesGridGraph(GridGraph):
+    """
+    Grid graph exhibiting all 4 distinct terrain biomes + strategic obstacle ridges:
+      - Class 0 (Highway): Paved diagonal arteries & express bypasses (low time & risk).
+      - Class 1 (Rough): Mountainous rock highlands with steep slopes & elevation (high time).
+      - Class 2 (Marsh): Waterlogged quagmire & wetlands (extreme energy drain).
+      - Class 3 (Hazard): Treacherous volcanic canyon rift (extreme risk score).
+      - Barrier Ridges: Impassable rock spines & chokepoint defiles forcing dynamic detours.
+    """
+    def __init__(self, height: int = 60, width: int = 60, seed: int = 777):
+        super().__init__(height=height, width=width, start=(0, 0), goal=(height - 1, width - 1), seed=seed)
+        self.wall_cells = set()
+        self._configure_biomes()
+        self._build_graph()
+        self._apply_wall_cells()
+
+    def _configure_biomes(self):
+        H, W = self.height, self.width
+        # 0: Highway, 1: Rough, 2: Marsh, 3: Hazard
+        self.terrain_map = np.zeros((H, W), dtype=np.int64)
+        self.elevation_map = np.full((H, W), 0.15, dtype=np.float32)
+        self.hazard_map = np.full((H, W), 0.05, dtype=np.float32)
+
+        # 1. North-East Biome: Rough Mountain Highlands (Class 1)
+        r_mid = int(H * 0.48)
+        c_mid = int(W * 0.45)
+        self.terrain_map[0:r_mid, c_mid:W] = 1
+        self.elevation_map[0:r_mid, c_mid:W] = self.rng.uniform(0.60, 0.95, size=(r_mid, W - c_mid)).astype(np.float32)
+        self.hazard_map[0:r_mid, c_mid:W] = self.rng.uniform(0.10, 0.30, size=(r_mid, W - c_mid)).astype(np.float32)
+
+        # 2. South-West Biome: Deep Marshland Wetlands (Class 2)
+        r_marsh_start = int(H * 0.50)
+        c_marsh_end = int(W * 0.52)
+        self.terrain_map[r_marsh_start:H, 0:c_marsh_end] = 2
+        self.elevation_map[r_marsh_start:H, 0:c_marsh_end] = self.rng.uniform(0.02, 0.15, size=(H - r_marsh_start, c_marsh_end)).astype(np.float32)
+        self.hazard_map[r_marsh_start:H, 0:c_marsh_end] = self.rng.uniform(0.10, 0.25, size=(H - r_marsh_start, c_marsh_end)).astype(np.float32)
+
+        # 3. South-East Biome: High-Risk Volcanic Hazard Rift (Class 3)
+        r_haz_start = int(H * 0.55)
+        c_haz_start = int(W * 0.52)
+        self.terrain_map[r_haz_start:H, c_haz_start:W] = 3
+        self.elevation_map[r_haz_start:H, c_haz_start:W] = self.rng.uniform(0.30, 0.70, size=(H - r_haz_start, W - c_haz_start)).astype(np.float32)
+        self.hazard_map[r_haz_start:H, c_haz_start:W] = self.rng.uniform(0.75, 1.00, size=(H - r_haz_start, W - c_haz_start)).astype(np.float32)
+
+        # 4. Central Trans-Continental Highway (Paved expressway corridor slicing through the biomes)
+        for r in range(H):
+            c_center = int(r * (W - 1) / (H - 1))
+            hw_width = max(2, int(min(H, W) * 0.06))
+            for dc in range(-hw_width, hw_width + 1):
+                c = c_center + dc
+                if 0 <= c < W:
+                    self.terrain_map[r, c] = 0
+                    self.elevation_map[r, c] = 0.10
+                    self.hazard_map[r, c] = 0.02
+
+        # Ensure Start (0,0) and Goal (H-1, W-1) regions are clear Highway
+        start_rad = max(2, int(min(H, W) * 0.08))
+        self.terrain_map[0:start_rad, 0:start_rad] = 0
+        self.terrain_map[H - start_rad:H, W - start_rad:W] = 0
+
+        # 5. Strategic Impassable Mountain Barriers & Canyon Walls
+        # Barrier 1: Mountain spine between Highway and Rough highlands with high-altitude pass
+        spine1_c = int(W * 0.44)
+        pass1_r_start = int(H * 0.18)
+        pass1_r_end = int(H * 0.25)
+        for r in range(int(H * 0.05), int(H * 0.42)):
+            if not (pass1_r_start <= r <= pass1_r_end):
+                self.wall_cells.add((r, spine1_c))
+
+        # Barrier 2: Wetland Baffle Ridge between Marsh and Central Highway
+        ridge2_r = int(H * 0.52)
+        pass2_c_start = int(W * 0.18)
+        pass2_c_end = int(W * 0.26)
+        for c in range(int(W * 0.05), int(W * 0.48)):
+            if not (pass2_c_start <= c <= pass2_c_end):
+                self.wall_cells.add((ridge2_r, c))
+
+        # Barrier 3: Volcanic Chasm Edge requiring traversal via the canyon mouth
+        chasm_c = int(W * 0.52)
+        chasm_pass_r1 = int(H * 0.68)
+        chasm_pass_r2 = int(H * 0.74)
+        for r in range(int(H * 0.56), int(H * 0.92)):
+            if not (chasm_pass_r1 <= r <= chasm_pass_r2):
+                self.wall_cells.add((r, chasm_c))
+
+    def _apply_wall_cells(self):
+        for u in list(self.edges.keys()):
+            self.edges[u] = [(v, a) for (v, a) in self.edges[u] if v not in self.wall_cells]
+        for w in self.wall_cells:
+            self.edges[w] = []
+
+    def get_step_cost(self, u: Tuple[int, int], action: int) -> Tuple[Tuple[int, int], np.ndarray]:
+        dr, dc = ACTION_DELTAS[action]
+        nr, nc = u[0] + dr, u[1] + dc
+        v = (nr, nc)
+        if 0 <= nr < self.height and 0 <= nc < self.width and v not in self.wall_cells:
+            return v, self.get_true_cost(u, v)
+        else:
+            return u, np.array([5.0, 5.0, 5.0], dtype=np.float32)
+
 

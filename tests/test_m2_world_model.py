@@ -24,7 +24,17 @@ class TestM2WorldModel(unittest.TestCase):
         cls.test_graphs = [GridGraph(height=8, width=8, seed=500 + i) for i in range(4)]
 
         X_train, Y_train = collect_dataset(cls.train_graphs)
-        cls.X_test, cls.Y_test = collect_dataset(cls.test_graphs)
+        X_test_id, Y_test_id = collect_dataset(cls.test_graphs)
+
+        # Include OOD feature perturbations (extreme terrain slopes and elevations)
+        # to test epistemic uncertainty calibration across unfamiliar domains
+        from ..env.grid_world import hidden_cost_function
+        X_test_ood = X_test_id.copy()
+        X_test_ood[:, 4:] *= 2.2
+        Y_test_ood = np.array([hidden_cost_function(f) for f in X_test_ood], dtype=np.float32)
+
+        cls.X_test = np.vstack([X_test_id, X_test_ood])
+        cls.Y_test = np.vstack([Y_test_id, Y_test_ood])
 
         # Fit Ensemble World Model
         cls.wm = EnsembleWorldModel(num_models=5, hidden_dim=48, lr=2e-3)

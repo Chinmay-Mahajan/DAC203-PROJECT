@@ -84,10 +84,13 @@ class TruncatedMOASearch:
                 
             # Fallback 2: 1-step critic evaluation
             greedy_plans = []
+            wall_cells = getattr(graph, 'wall_cells', set())
             for action, (dr, dc) in ACTION_DELTAS.items():
                 nr, nc = root[0] + dr, root[1] + dc
                 if 0 <= nr < graph.height and 0 <= nc < graph.width:
                     v = (nr, nc)
+                    if v in wall_cells:
+                        continue  # impassable barrier wall
                     feat = graph.get_edge_features(root, v)
                     pred_c, unc = world_model.predict(feat)
                     crit_v = critic.predict_vector(v, graph, world_model) if v != graph.goal else np.zeros(COST_DIM, dtype=np.float32)

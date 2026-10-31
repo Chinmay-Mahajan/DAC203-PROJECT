@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Adaptive MOA* &amp; World Model Portal | Multi-Objective Autonomous Navigation</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Header Bar -->
+  <header class="navbar">
+    <div class="brand">
+      <div class="logo-badge">AGY</div>
+      <div>
+        <div class="brand-title">Adaptive Multi-Objective A* (MOA*) Portal</div>
+        <div class="brand-sub">Deep Ensemble World Model &amp; PPO Meta-Controller Under Dynamic Preference Drift</div>
+      </div>
+    </div>
+    <div class="header-badges">
+      <span class="pill-badge local">● Fully Local (Zero Cloud)</span>
+      <span class="pill-badge port">Port 8080</span>
+      <span class="pill-badge hardware">60 FPS Hardware Blit</span>
+    </div>
+  </header>
+
+  <!-- Navigation Tabs -->
+  <nav class="nav-tabs">
+    <button class="tab-btn active" data-tab="tab-simulator">🎮 Interactive Simulator &amp; Race Arena</button>
+    <button class="tab-btn" data-tab="tab-inspector">🔬 Dual Architecture Inspector (WM &amp; RL)</button>
+    <button class="tab-btn" data-tab="tab-policies">📊 Policy Comparison Matrix</button>
+    <button class="tab-btn" data-tab="tab-gallery">🖼️ Visual Gallery</button>
+  </nav>
+
+  <!-- Main Container -->
+  <main>
+    <!-- TAB 1: INTERACTIVE SIMULATOR & RACE ARENA -->
+    <div id="tab-simulator" class="tab-content active">
+      <div class="simulator-layout">
+        <!-- Left Arena & Controls -->
+        <div class="arena-card">
+          <div class="arena-header">
+            <div class="control-selects">
+              <label for="mapSelect" class="ctrl-label">Environment:</label>
+              <select id="mapSelect">
+                <option value="all_terrains" selected>Diverse Multi-Terrain Biomes (All 4 Terrains)</option>
+                <option value="u_trap">Deceptive Cul-de-Sac U-Trap (Seed 777)</option>
+                <option value="v_trap">Diagonal Chevron V-Trap (Seed 888)</option>
+                <option value="s_maze">Double Baffle S-Maze (Seed 999)</option>
+                <option value="c_hook">18-Cell C-Hook Box (Seed 111)</option>
+                <option value="open_highway">Open 7D Non-Stationary Terrain</option>
+              </select>
+
+              <label for="driftSelect" class="ctrl-label">Preference Drift:</label>
+              <select id="driftSelect">
+                <optgroup label="✅ TRAINED ON (In-Distribution)">
+                  <option value="battery">Battery Depletion (Energy Dominance)</option>
+                  <option value="random_walk">Random Walk (Brownian Motion)</option>
+                  <option value="sudden_jump">Sudden Emergency Jumps</option>
+                </optgroup>
+                <optgroup label="🔬 UNSEEN / HELD-OUT (Zero-Shot)">
+                  <option value="periodic_16" selected>Periodic Oscillation (T=16 Sinusoid)</option>
+                  <option value="risk_averse">Risk-Averse Surge (Hazard Escalation)</option>
+                  <option value="static_balanced">Static Balanced Anchor</option>
+                </optgroup>
+              </select>
+
+              <label for="dimSelect" class="ctrl-label">Grid Dims:</label>
+              <select id="dimSelect">
+                <option value="60x60" selected>60 × 60 (Benchmark Standard)</option>
+                <option value="30x30">30 × 30 (Compact Tactical)</option>
+                <option value="45x45">45 × 45 (Intermediate Grid)</option>
+                <option value="72x72">72 × 72 (Held-Out Scale Map)</option>
+                <option value="80x80">80 × 80 (6,400-Node Large Map)</option>
+                <option value="custom">⚙️ Custom Dims...</option>
+              </select>
+
+              <!-- Custom Dimension Controls -->
+              <div id="customDimGroup" class="custom-dim-group" style="display: none;">
+                <input type="number" id="customW" min="10" max="100" value="50" class="dim-input" title="Width (10-100)">
+                <span class="dim-mult">×</span>
+                <input type="number" id="customH" min="10" max="100" value="50" class="dim-input" title="Height (10-100)">
+                <button id="btnApplyCustomDim" class="btn-ctrl btn-primary btn-sm">Run</button>
+              </div>
+
+              <label for="modelSelect" class="ctrl-label">Policy:</label>
+              <select id="modelSelect">
+                <option value="adaptive" selected>Our Adaptive Model (PPO Meta-Controller)</option>
+                <option value="fixed_8">Fixed Deep Lookahead (H=8)</option>
+                <option value="fixed_4">Fixed Shallow Lookahead (H=4)</option>
+                <option value="fixed_2">Fixed Minimal Lookahead (H=2)</option>
+                <option value="cache_0">Cache-Only Heuristic (H=0)</option>
+                <option value="race_all">🏁 Race All Policies Side-by-Side</option>
+              </select>
+            </div>
+            <div id="mapDesc" class="map-desc-text">
+              Impassable 4-cell deep, 24-cell wide U-trap forcing lateral detour.
+            </div>
+          </div>
+
+          <!-- HTML5 Canvas Arena -->
+          <div class="canvas-wrapper">
+            <canvas id="gridCanvas" width="600" height="600"></canvas>
+            <div id="cellTooltip" class="cell-tooltip">Hover over grid to inspect</div>
+          </div>
+
+          <!-- Terrain Legend -->
+          <div class="terrain-legend">
+            <div class="legend-item"><span class="legend-dot highway"></span> Highway (1.0x)</div>
+            <div class="legend-item"><span class="legend-dot rough"></span> Rough (1.8x)</div>
+            <div class="legend-item"><span class="legend-dot marsh"></span> Marshland (2.5x)</div>
+            <div class="legend-item"><span class="legend-dot hazard"></span> Hazard Zone (5.0x)</div>
+            <div class="legend-item"><span class="legend-dot barrier"></span> Impassable Barrier Wall</div>
+          </div>
+
+          <!-- Playback Controls Bar -->
+          <div class="playback-bar">
+            <button id="btnPlay" class="btn-ctrl btn-primary">▶ Play</button>
+            <button id="btnPrev" class="btn-ctrl">⏮ Step</button>
+            <button id="btnNext" class="btn-ctrl">⏭ Step</button>
+            <button id="btnReset" class="btn-ctrl">↺ Reset</button>
+            <button id="btnAudio" class="btn-ctrl btn-audio" title="Toggle Futuristic Audio SFX">🔇 Audio: Off</button>
+
+            <div class="scrubber-group">
+              <input type="range" id="stepScrubber" min="0" max="144" value="0">
+              <span id="stepLabel" class="step-label">Step 0 / 144</span>
+            </div>
+
+            <div class="speed-group">
+              <span class="speed-label">Speed:</span>
+              <select id="speedSelect" class="speed-select">
+                <option value="120">0.5x</option>
+                <option value="60">1x</option>
+                <option value="30" selected>2x</option>
+                <option value="15">5x</option>
+                <option value="5">10x</option>
+              </select>
+            </div>
+
+            <div class="keyboard-hints">
+              <span>⌨️ <code>Space</code> Play · <code>←</code>/<code>→</code> Step · <code>R</code> Reset</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Telemetry HUD Panel -->
+        <div class="hud-panel">
+          <!-- Lookahead Depth Gear Box -->
+          <div class="hud-card">
+            <div class="hud-title">
+              <span>Lookahead Planning Depth</span>
+              <span id="hudStatusBanner" class="status-banner">Cruising</span>
+            </div>
+            <div class="gear-display">
+              <div id="hudGearVal" class="gear-val">H=0</div>
+              <div id="hudGearStatus" class="gear-status">Cruising Gear (0 search expansions)</div>
+            </div>
+            <!-- Digital Gear Shifter Slots -->
+            <div class="gear-shifter">
+              <div id="gearSlot0" class="gear-slot active slot-0">H=0 CRUISING</div>
+              <div id="gearSlot4" class="gear-slot slot-4">H=4 CAUTION</div>
+              <div id="gearSlot8" class="gear-slot slot-8">H=8 DEEP ESCAPE</div>
+            </div>
+          </div>
+
+          <!-- Cumulative Search Expansions & Savings -->
+          <div class="hud-card">
+            <div class="hud-title">Search Budget &amp; Compute Efficiency</div>
+            <div class="metric-row">
+              <span class="metric-label">Cumulative Expansions:</span>
+              <span id="hudExpansions" class="metric-val">0</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">Compute Savings:</span>
+              <span id="hudSavings" class="metric-val highlight">-92.2% vs H=8</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">Grid Nodes:</span>
+              <span id="hudDims" class="metric-val">60 × 60 (3,600 nodes)</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">Current Position / Goal Dist:</span>
+              <span class="metric-val"><span id="hudPos">(0, 0)</span> | <span id="hudDist">118 cells</span></span>
+            </div>
+          </div>
+
+          <!-- Stagnation Gauge -->
+          <div class="hud-card">
+            <div class="hud-title">
+              <span>Barrier Stagnation Metric (Progress Stall)</span>
+              <span id="hudStagnationVal" class="stag-val">0.00</span>
+            </div>
+            <div class="stagnation-track">
+              <div id="hudStagnationFill" class="stagnation-fill"></div>
+            </div>
+            <p class="card-caption">
+              Ramps from 0.0 &rarr; 1.0 when forward progress stalls against barrier walls. Triggers gear downshift to H=8.
+            </p>
+          </div>
+
+          <!-- Dynamic Multi-Objective Mission Weights -->
+          <div class="hud-card">
+            <div class="hud-title">
+              <span>Drifting Preference Ray w_t</span>
+              <span id="hudDriftBadge" class="drift-badge unseen">UNSEEN HELD-OUT</span>
+            </div>
+            <p id="hudDriftDesc" class="card-caption">
+              T=16 sinusoidal rotation between Time and Risk objectives.
+            </p>
+
+            <!-- Barycentric Simplex Plot (Delta^2) -->
+            <div class="simplex-container">
+              <canvas id="simplexCanvas" width="340" height="155"></canvas>
+            </div>
+
+            <div class="pref-bar-group">
+              <div class="pref-row">
+                <span class="pref-name">Time:</span>
+                <div class="pref-track"><div id="hudPrefTime" class="pref-fill time"></div></div>
+                <span id="hudValTime" class="pref-val">0.33</span>
+              </div>
+              <div class="pref-row">
+                <span class="pref-name">Energy:</span>
+                <div class="pref-track"><div id="hudPrefEnergy" class="pref-fill energy"></div></div>
+                <span id="hudValEnergy" class="pref-val">0.33</span>
+              </div>
+              <div class="pref-row">
+                <span class="pref-name">Risk:</span>
+                <div class="pref-track"><div id="hudPrefRisk" class="pref-fill risk"></div></div>
+                <span id="hudValRisk" class="pref-val">0.34</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Multi-Model Race Leaderboard -->
+          <div id="leaderboardCard" class="hud-card" style="display: none;">
+            <div class="hud-title">Multi-Model Race Live Leaderboard</div>
+            <div id="leaderboardList" class="leaderboard-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: DEDICATED DUAL ARCHITECTURE INSPECTOR (WORLD MODEL & RL CONTROLLER) -->
+    <div id="tab-inspector" class="tab-content">
+      <div class="inspector-header">
+        <h2>🔬 Real-Time Neural Architecture Telemetry &amp; Decision Inspector</h2>
+        <p>Inspects the exact input features, internal states, network predictions, and policy distributions driving the current step.</p>
+      </div>
+
+      <div class="inspector-grid">
+        <!-- Sub-Window A: World Model (Deep Ensemble of Gaussian MLPs) -->
+        <div class="inspector-card">
+          <div class="card-header-badge">
+            <div class="badge-icon wm-icon">WM</div>
+            <div>
+              <h3>Deep Ensemble World Model (Gaussian MLPs)</h3>
+              <p>Predicts 3D cost vectors &amp; calibrated epistemic uncertainty across 7D edge features</p>
+            </div>
+          </div>
+
+          <!-- 7D Input Features Vector -->
+          <div class="inspector-section">
+            <div class="section-title">1. Edge Input Features Vector x &in; &Ropf;<sup>7</sup></div>
+            <div class="feature-pills-grid">
+              <div class="feat-pill"><span class="feat-label">t_0 (Hwy)</span><span id="wmFeat0" class="feat-val">1.0</span></div>
+              <div class="feat-pill"><span class="feat-label">t_1 (Rough)</span><span id="wmFeat1" class="feat-val">0.0</span></div>
+              <div class="feat-pill"><span class="feat-label">t_2 (Marsh)</span><span id="wmFeat2" class="feat-val">0.0</span></div>
+              <div class="feat-pill"><span class="feat-label">t_3 (Hazard)</span><span id="wmFeat3" class="feat-val">0.0</span></div>
+              <div class="feat-pill"><span class="feat-label">Elevation e_v</span><span id="wmFeatElev" class="feat-val">0.42</span></div>
+              <div class="feat-pill"><span class="feat-label">Hazard Index</span><span id="wmFeatHazard" class="feat-val">0.18</span></div>
+              <div class="feat-pill"><span class="feat-label">Slope &Delta;e</span><span id="wmFeatSlope" class="feat-val">0.00</span></div>
+            </div>
+          </div>
+
+          <!-- Predicted vs Ground Truth Cost -->
+          <div class="inspector-section">
+            <div class="section-title">2. Predicted Multi-Objective Costs &cacute;(x) vs True Cost c*(x)</div>
+            <div class="cost-compare-grid">
+              <div class="cost-col">
+                <span class="cost-hdr time">Time Cost (Speed)</span>
+                <div class="cost-stat"><span>Predicted:</span><strong id="wmPredTime">1.02</strong></div>
+                <div class="cost-stat"><span>Ground Truth:</span><strong id="wmTrueTime">1.00</strong></div>
+              </div>
+              <div class="cost-col">
+                <span class="cost-hdr energy">Energy Cost</span>
+                <div class="cost-stat"><span>Predicted:</span><strong id="wmPredEnergy">1.49</strong></div>
+                <div class="cost-stat"><span>Ground Truth:</span><strong id="wmTrueEnergy">1.50</strong></div>
+              </div>
+              <div class="cost-col">
+                <span class="cost-hdr risk">Risk / Safety Cost</span>
+                <div class="cost-stat"><span>Predicted:</span><strong id="wmPredRisk">0.92</strong></div>
+                <div class="cost-stat"><span>Ground Truth:</span><strong id="wmTrueRisk">0.95</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Epistemic Uncertainty & OOD Detector -->
+          <div class="inspector-section">
+            <div class="section-title">
+              <span>3. Calibrated Ensemble Uncertainty &amp; OOD Detection</span>
+              <span id="wmOodBadge" class="ood-badge in-dist">IN-DISTRIBUTION</span>
+            </div>
+            <div class="uncertainty-bar-wrap">
+              <div class="metric-row">
+                <span>Epistemic Variance &sigma;<sup>2</sup>(x):</span>
+                <strong id="wmUncertaintyVal">0.1494</strong>
+              </div>
+              <div class="unc-track"><div id="wmUncFill" class="unc-fill" style="width: 25%;"></div></div>
+              <div class="unc-legend">
+                <span>0.000 (Bayes Limit: 0.0225)</span>
+                <span style="color: #ef4444;">OOD Threshold &gt; 0.180</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Individual Ensemble Members Disagreement -->
+          <div class="inspector-section">
+            <div class="section-title">4. Deep Ensemble Member Outputs (Model Disagreement)</div>
+            <div class="member-list" id="wmMemberList">
+              <div class="member-item"><span>Model 1:</span> <span id="wmMem0">[1.017, 1.502, 0.890]</span></div>
+              <div class="member-item"><span>Model 2:</span> <span id="wmMem1">[1.004, 1.451, 0.981]</span></div>
+              <div class="member-item"><span>Model 3:</span> <span id="wmMem2">[1.031, 1.534, 0.902]</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sub-Window B: RL Meta-Controller (PPO Agent) -->
+        <div class="inspector-card">
+          <div class="card-header-badge">
+            <div class="badge-icon rl-icon">RL</div>
+            <div>
+              <h3>PPO Meta-Controller (Actor-Critic)</h3>
+              <p>Dynamically selects lookahead depth H &isin; {0, 4, 8} given 11D meta-state</p>
+            </div>
+          </div>
+
+          <!-- 11D Meta-State Vector -->
+          <div class="inspector-section">
+            <div class="section-title">1. Meta-State Vector s<sub>meta</sub> &in; &Ropf;<sup>11</sup></div>
+            <div class="meta-state-grid">
+              <div class="state-cell"><span>w_time</span><strong id="rlState0">0.33</strong></div>
+              <div class="state-cell"><span>w_energy</span><strong id="rlState1">0.33</strong></div>
+              <div class="state-cell"><span>w_risk</span><strong id="rlState2">0.34</strong></div>
+              <div class="state-cell"><span>|w - w_deep|</span><strong id="rlState3">0.05</strong></div>
+              <div class="state-cell"><span>|w - w_prev|</span><strong id="rlState4">0.02</strong></div>
+              <div class="state-cell"><span>Goal Dist</span><strong id="rlState5">0.92</strong></div>
+              <div class="state-cell"><span>Stagnation</span><strong id="rlState6">0.00</strong></div>
+              <div class="state-cell"><span>Local Unc</span><strong id="rlState7">0.15</strong></div>
+              <div class="state-cell"><span>Norm Exp</span><strong id="rlState8">0.00</strong></div>
+              <div class="state-cell"><span>Steps Deep</span><strong id="rlState9">0.20</strong></div>
+              <div class="state-cell"><span>Has Cache</span><strong id="rlState10">1.00</strong></div>
+            </div>
+          </div>
+
+          <!-- Action Distribution Softmax Probabilities -->
+          <div class="inspector-section">
+            <div class="section-title">2. PPO Actor Action Distribution P(H | s<sub>meta</sub>)</div>
+            <div class="action-dist-bars">
+              <div class="dist-row">
+                <span class="dist-label">H = 0 (Cruising):</span>
+                <div class="dist-track"><div id="rlProbH0" class="dist-fill h0" style="width: 79%;"></div></div>
+                <span id="rlValH0" class="dist-val">79.6%</span>
+              </div>
+              <div class="dist-row">
+                <span class="dist-label">H = 4 (Caution):</span>
+                <div class="dist-track"><div id="rlProbH4" class="dist-fill h4" style="width: 15%;"></div></div>
+                <span id="rlValH4" class="dist-val">15.0%</span>
+              </div>
+              <div class="dist-row">
+                <span class="dist-label">H = 8 (Deep Escape):</span>
+                <div class="dist-track"><div id="rlProbH8" class="dist-fill h8" style="width: 5%;"></div></div>
+                <span id="rlValH8" class="dist-val">4.5%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Critic Value Baseline & Decision Rationale -->
+          <div class="inspector-section">
+            <div class="section-title">3. PPO Critic Value Baseline &amp; Decision Rationale</div>
+            <div class="critic-value-card">
+              <div class="val-header">
+                <span>Critic Expected Return V(s<sub>meta</sub>):</span>
+                <strong id="rlCriticValue" class="critic-val">-0.0002</strong>
+              </div>
+              <div class="decision-box">
+                <div class="dec-tag">DECISION RATIONALE:</div>
+                <div id="rlDecisionReason" class="dec-text">
+                  Cruising Gear (H=0): Stagnation below threshold. Conserving compute across open terrain with zero search expansions.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: POLICY COMPARISON MATRIX -->
+    <div id="tab-policies" class="tab-content">
+      <div class="benchmark-container">
+        <!-- KPI Highlights -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-badge pass">COMPUTE REDUCTION</div>
+            <div class="kpi-val">-92.2%</div>
+            <div class="kpi-sub">Adaptive MOA* vs Fixed H=8</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-badge pass">WALL DETOUR SUCCESS</div>
+            <div class="kpi-val">100%</div>
+            <div class="kpi-sub">Escapes cul-de-sac traps</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-badge pass">LATENCY SPEEDUP</div>
+            <div class="kpi-val">12.8x</div>
+            <div class="kpi-sub">0.77s vs 7.41s end-to-end</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-badge pass">OOD DRIFT ROBUSTNESS</div>
+            <div class="kpi-val">0.0001</div>
+            <div class="kpi-sub">Regret under 7D feature shift</div>
+          </div>
+        </div>
+
+        <!-- Master Policy Comparison Table -->
+        <div class="card">
+          <h2>Master Comparative Policy Benchmark (Cul-de-Sac U-Trap Map)</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Policy Architecture</th>
+                <th>Search Horizon H</th>
+                <th>Goal?</th>
+                <th>Steps</th>
+                <th>Cumulative Expansions</th>
+                <th>Compute Savings</th>
+                <th>Failure Mode / Behavioral Summary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Cache-Only Greedy</strong></td>
+                <td>H = 0</td>
+                <td><span class="badge fail">FAILED</span></td>
+                <td>160</td>
+                <td>0</td>
+                <td>0.0%</td>
+                <td>Permanently trapped inside U-pocket at (24, 18). Heuristic potential well.</td>
+              </tr>
+              <tr>
+                <td><strong>Fixed Minimal Lookahead</strong></td>
+                <td>H = 2</td>
+                <td><span class="badge fail">FAILED</span></td>
+                <td>160</td>
+                <td>1,840</td>
+                <td>-93.1%</td>
+                <td>Horizon too shallow (H=2 &lt; D=4). Stalls against south wall at (24, 34).</td>
+              </tr>
+              <tr>
+                <td><strong>Fixed Shallow Lookahead</strong></td>
+                <td>H = 4</td>
+                <td><span class="badge fail">FAILED</span></td>
+                <td>160</td>
+                <td>2,958</td>
+                <td>-88.9%</td>
+                <td>Stalls against back cul-de-sac at (22, 32). Cannot see lateral exit.</td>
+              </tr>
+              <tr>
+                <td><strong>Fixed Deep Lookahead</strong></td>
+                <td>H = 8</td>
+                <td><span class="badge pass">PASSED</span></td>
+                <td>124</td>
+                <td>26,612</td>
+                <td>0.0% (Ref)</td>
+                <td>Escapes barrier, but wastes enormous compute across open highway sections.</td>
+              </tr>
+              <tr>
+                <td><strong>Full Replan MOA*</strong></td>
+                <td>H = 999</td>
+                <td><span class="badge fail">FAILED</span></td>
+                <td>34</td>
+                <td>27,200</td>
+                <td>+2.2%</td>
+                <td>Combinatorial Pareto frontier explosion. High latency, cyclic stall.</td>
+              </tr>
+              <tr class="highlight-row">
+                <td><strong>Our Adaptive Model (PPO)</strong></td>
+                <td><strong>Dynamic H &isin; {0, 4, 8}</strong></td>
+                <td><span class="badge pass">PASSED</span></td>
+                <td><strong>144</strong></td>
+                <td><strong>2,067</strong></td>
+                <td><strong>-92.2% vs H=8</strong></td>
+                <td><strong>Cruises at H=0 on highway, senses barrier stagnation, shifts to H=8, escapes, returns to H=0.</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Multi-Drift Regimes Comparison -->
+        <div class="card">
+          <h2>Predefined Weight Drift Regimes Benchmark (Trained vs Unseen Zero-Shot)</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Drift Regime Name</th>
+                <th>Classification</th>
+                <th>Mathematical Dynamics</th>
+                <th>Goal Status</th>
+                <th>Mean Expansions</th>
+                <th>Compute Savings</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Battery Depletion</strong></td>
+                <td><span class="badge pass">TRAINED ON</span></td>
+                <td>Monotonic energy priority surge (w_energy: 0.20 &rarr; 0.85)</td>
+                <td><span class="badge pass">100% REACHED</span></td>
+                <td>2,084</td>
+                <td><strong>-92.2% vs H=8</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Random Walk</strong></td>
+                <td><span class="badge pass">TRAINED ON</span></td>
+                <td>Brownian motion on the 3D probability simplex &Delta;&sup2;</td>
+                <td><span class="badge pass">100% REACHED</span></td>
+                <td>2,058</td>
+                <td><strong>-92.3% vs H=8</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Sudden Emergency Jumps</strong></td>
+                <td><span class="badge pass">TRAINED ON</span></td>
+                <td>Piecewise stationary with abrupt shock transitions (P_jump = 0.18)</td>
+                <td><span class="badge pass">100% REACHED</span></td>
+                <td>2,112</td>
+                <td><strong>-92.1% vs H=8</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Periodic Oscillation</strong></td>
+                <td><span class="badge unseen-badge">UNSEEN HELD-OUT</span></td>
+                <td>Continuous harmonic sinusoid (T=16) between Time &amp; Energy</td>
+                <td><span class="badge pass">100% REACHED</span></td>
+                <td>2,067</td>
+                <td><strong>-92.2% vs H=8</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Risk-Averse Surge</strong></td>
+                <td><span class="badge unseen-badge">UNSEEN HELD-OUT</span></td>
+                <td>Emergency safety escalation (w_risk &rarr; 0.85) in hazard zones</td>
+                <td><span class="badge pass">100% REACHED</span></td>
+                <td>2,095</td>
+                <td><strong>-92.1% vs H=8</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Static Balanced Anchor</strong></td>
+                <td><span class="badge unseen-badge">UNSEEN HELD-OUT</span></td>
+                <td>Constant baseline [0.33, 0.33, 0.34] throughout mission</td>
+                <td><span class="badge pass">100% REACHED</span></td>
+                <td>2,042</td>
+                <td><strong>-92.3% vs H=8</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: VISUAL GALLERY -->
+    <div id="tab-gallery" class="tab-content">
+      <div class="gallery-grid">
+        <div class="gallery-card">
+          <img data-src="assets/3d_graph_environment.png" alt="3D Environment &amp; Pareto Space" loading="lazy">
+          <div class="gallery-info">
+            <h3>3D Terrain Topology &amp; Pareto Objective Surface</h3>
+            <p>Visualizes the 60x60 grid with physical elevation, terrain friction, and the 3D Pareto frontier spanned by Time, Energy, and Risk.</p>
+          </div>
+        </div>
+
+        <div class="gallery-card">
+          <img data-src="assets/world_model_training_curves.png" alt="World Model Training Curves" loading="lazy">
+          <div class="gallery-info">
+            <h3>Deep Ensemble Loss &amp; Bayes Noise Floor Convergence</h3>
+            <p>Shows monotonic NLL loss convergence and MSE converging directly to theoretical Bayes noise limit (&sigma;&sup2; = 0.0225) across 20,448 unseen transitions.</p>
+          </div>
+        </div>
+
+        <div class="gallery-card">
+          <img data-src="assets/adaptivity_trap_visualization.png" alt="4-Panel Cul-de-Sac Breakdown" loading="lazy">
+          <div class="gallery-info">
+            <h3>4-Panel Cul-de-Sac Trap Visual Breakdown</h3>
+            <p>Detailed analysis of trap geometry, shallow vs deep horizon reach limits, adaptation timeline H(t), and search expansion budgets.</p>
+          </div>
+        </div>
+
+        <div class="gallery-card">
+          <img data-src="assets/models_comparison_demo.gif" alt="Multi-Model Race GIF" loading="lazy">
+          <div class="gallery-info">
+            <h3>Unified Multi-Model Race Animation (U-Trap)</h3>
+            <p>Comparative side-by-side simulation showing Fixed H=4 stalling, Full Replan exploding, Fixed H=8 wasting compute, and Our Model escaping cleanly.</p>
+          </div>
+        </div>
+
+        <div class="gallery-card">
+          <img data-src="assets/obstacle_v_trap_comparison.gif" alt="Diagonal Chevron V-Trap GIF" loading="lazy">
+          <div class="gallery-info">
+            <h3>Diagonal Chevron V-Trap Animation</h3>
+            <p>Simulates navigating an acute 45-degree wedge apex pointing directly against the primary navigation gradient.</p>
+          </div>
+        </div>
+
+        <div class="gallery-card">
+          <img data-src="assets/obstacle_double_baffle_comparison.gif" alt="Double Baffle S-Maze GIF" loading="lazy">
+          <div class="gallery-info">
+            <h3>Double Baffle S-Maze Animation</h3>
+            <p>Simulates navigating alternating horizontal walls requiring double directional reversals against the heuristic potential field.</p>
+          </div>
+        </div>
+
+        <div class="gallery-card">
+          <img data-src="assets/obstacle_c_hook_comparison.gif" alt="18-cell C-Hook Box GIF" loading="lazy">
+          <div class="gallery-info">
+            <h3>18-Cell C-Hook Horseshoe Box Animation</h3>
+            <p>Demonstrates behavior inside a deep pocket (D=18 &gt; H_max=8) isolating the local search ceiling.</p>
+          </div>
+        </div>
+
+        <div class="gallery-card">
+          <img data-src="assets/adaptive_navigation_demo.gif" alt="Live Adaptive Navigation GIF" loading="lazy">
+          <div class="gallery-info">
+            <h3>Live Adaptive Agent Navigation Simulation</h3>
+            <p>Real-time animated simulation showing dynamic gear shifts between cruising H=0 and deep combinatorial search H=8.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Image Lightbox Modal -->
+  <div id="lightboxModal" class="lightbox-modal">
+    <div class="lightbox-content">
+      <span id="lightboxClose" class="lightbox-close">&times;</span>
+      <img id="lightboxImg" src="" alt="Full preview">
+      <div id="lightboxCaption" class="lightbox-caption"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -578,7 +578,32 @@ pip install torch numpy matplotlib scipy
 
 ### Quickstart: Reproduce Benchmarks in Under 2 Minutes
 
-#### 0. Interactive Presentation Notebook & Python Demo Suite (Recommended)
+#### 0. Launch Local Web Demonstration on Google Chrome (Zero Extra Dependencies)
+Launch the fully local, interactive web demo on Google Chrome at `http://localhost:8080` (runs 100% offline with zero extra pip packages):
+```bash
+python3 start_web_demo.py
+# Or inside WEB_DEMO directory:
+cd WEB_DEMO && python3 start_demo.py
+```
+* Includes interactive 60x60 Canvas simulation across 5 obstacle maps (U-Trap, V-Trap, S-Maze, C-Hook, Open 7D Drift).
+* Multi-model real-time race mode, live telemetry HUD, visual gallery, and interactive viva defense guide.
+
+#### 1. Run All Tests & Generate Visual Reports in One Command (Master Runner)
+Execute the complete testing suite across all 10 milestones and generate both the interactive HTML report and Markdown report with all embedded figures and simulation GIFs:
+```bash
+# Run all tests and compile presentation-ready visual reports:
+python3 run_all_tests.py
+
+# Or run fast verification mode (~25 seconds):
+python3 run_all_tests.py --quick
+
+# Or automatically launch the generated visual report in your browser:
+python3 run_all_tests.py --open
+```
+* Generated Interactive HTML Report: [`TEST_AND_BENCHMARK_REPORT.html`](TEST_AND_BENCHMARK_REPORT.html)
+* Generated GitHub Markdown Report: [`TEST_AND_BENCHMARK_REPORT.md`](TEST_AND_BENCHMARK_REPORT.md)
+
+#### 1. Interactive Presentation Notebook & Python Demo Suite
 Open and run the interactive presentation notebook with live visuals and animations:
 ```bash
 jupyter notebook Adaptive_MOA_Interactive_Demo.ipynb
@@ -588,7 +613,7 @@ Or run the modular demonstration suite directly with zero CLI flags:
 python3 demo_runners.py
 ```
 
-#### 1. Run the Adaptivity Stress-Test (Deceptive Cul-de-Sac Benchmark)
+#### 2. Run the Adaptivity Stress-Test (Deceptive Cul-de-Sac Benchmark)
 Evaluates $H=0, 1, 2, 4, 8$ and the Adaptive Meta-Controller on the 4-cell deep cul-de-sac trap:
 ```bash
 python3 WORLD_MODEL_INTEGRATION/test_deceptive_trap_adaptive_h8.py
@@ -643,6 +668,16 @@ python3 DATASETS/export_dataset_manifest.py
 ```
 DAC203-PROJECT/
 ├── README.md                                  # Master project documentation (this file)
+├── start_web_demo.py                          # Convenience launcher for the Local Web Demo Portal
+├── run_all_tests.py                           # Master test suite runner & automated visual report compiler
+├── TEST_AND_BENCHMARK_REPORT.html             # Presentation-ready interactive HTML report with all visuals
+├── TEST_AND_BENCHMARK_REPORT.md               # GitHub Markdown report with all benchmarks & visualizations
+├── WEB_DEMO/                                  # Fully isolated, offline Local Web Demo Portal
+│   ├── start_demo.py                          # Localhost web server launcher (auto-opens Chrome)
+│   ├── start_demo.sh                          # Executable shell launcher script
+│   ├── server.py                              # Zero-dependency Python standard library HTTP server
+│   ├── README.md                              # Dedicated setup and presentation guide
+│   └── static/                                # Standalone frontend (HTML5 Canvas, JS, CSS, assets)
 ├── Adaptive_MOA_Interactive_Demo.ipynb        # Interactive presentation-ready Jupyter Notebook
 ├── demo_runners.py                            # Self-contained modular demo functions (zero CLI inputs)
 ├── ADAPTIVE_MOA_RL_ARCHITECTURE_AND_EVALUATION.md # In-depth technical architecture report
