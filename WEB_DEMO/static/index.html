@@ -201,14 +201,14 @@
 
             <!-- Live Online Controls (Visible in Live Mode) -->
             <div id="liveControlsGroup" class="controls-subgroup" style="display: none;">
-              <button id="btnLiveStep" class="btn-ctrl btn-live-step" title="Run 1 real-time PyTorch inference step">▶ Step Live (1 Online Step)</button>
-              <button id="btnLiveRun" class="btn-ctrl btn-primary" title="Continuously run online live inference">▶▶ Run Live</button>
+              <button id="btnLiveStep" class="btn-ctrl btn-live-step" title="Run 1 real-time PyTorch inference step" style="display:none;">▶ Step Live (1 Online Step)</button>
+              <button id="btnLiveRun" class="btn-ctrl btn-primary" title="Continuously run online live inference" style="display:none;">▶▶</button>
               <button id="btnLivePause" class="btn-ctrl" style="display: none;">⏸ Pause Live</button>
               <button id="btnLiveSimAll" class="btn-ctrl btn-secondary" title="Simulate entire mission live on neural models">⚡ Full Live Mission</button>
               <button id="btnLiveReset" class="btn-ctrl">↺ Reset Agent</button>
             </div>
 
-            <button id="btnAudio" class="btn-ctrl btn-audio" title="Toggle Futuristic Audio SFX">🔇 Audio: Off</button>
+            <button id="btnAudio" class="btn-ctrl btn-audio" title="Toggle Futuristic Audio SFX" style="display:none;">🔇 Audio: Off</button>
 
             <div id="scrubberGroup" class="scrubber-group">
               <input type="range" id="stepScrubber" min="0" max="144" value="0">
@@ -225,7 +225,7 @@
               </select>
             </div>
           </div>
-            <button id="btnAudio" class="btn-ctrl btn-audio" title="Toggle Futuristic Audio SFX">🔇 Audio: Off</button>
+            <button id="btnAudio" class="btn-ctrl btn-audio" style="display:none;"  title="Toggle Futuristic Audio SFX">🔇 Audio: Off</button>
 
             <div class="scrubber-group">
               <input type="range" id="stepScrubber" min="0" max="144" value="0">
