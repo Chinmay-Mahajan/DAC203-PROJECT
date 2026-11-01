@@ -38,6 +38,61 @@
       <div class="simulator-layout">
         <!-- Left Arena & Controls -->
         <div class="arena-card">
+          <!-- Primary Operating Mode Selector -->
+          <div class="mode-switch-container">
+            <div class="mode-toggle-group">
+              <button id="btnModeReplay" class="mode-btn active" title="Replay precomputed benchmark evaluations">
+                🎬 Precomputed Replay
+              </button>
+              <button id="btnModeLive" class="mode-btn" title="Live online PyTorch inference with user-controlled weights & custom maps">
+                ⚡ Live Online Mode (PyTorch)
+              </button>
+            </div>
+            <div id="liveBadge" class="live-active-badge" style="display: none;">
+              <span class="pulsing-live-dot"></span> 🟢 LIVE PYTORCH INFERENCE ACTIVE (Online Model Calls)
+            </div>
+          </div>
+
+          <!-- Dynamic Live Weight Controller (Online Mode Only) -->
+          <div id="liveWeightPanel" class="live-weight-panel" style="display: none;">
+            <div class="weight-header">
+              <div class="weight-title-block">
+                <span class="weight-title">🎛️ Live Multi-Objective Preference Controller</span>
+                <span class="weight-formula">Auto-Simplex Normalized: w_time + w_energy + w_risk = 1.00</span>
+              </div>
+              <div class="weight-presets">
+                <span class="preset-label">Presets:</span>
+                <button type="button" class="btn-preset" data-w="0.80,0.10,0.10">⚡ Speed Priority</button>
+                <button type="button" class="btn-preset" data-w="0.10,0.80,0.10">🔋 Battery Eco</button>
+                <button type="button" class="btn-preset" data-w="0.10,0.10,0.80">🛡️ Max Safety</button>
+                <button type="button" class="btn-preset" data-w="0.333,0.333,0.334">⚖️ Balanced</button>
+              </div>
+            </div>
+            <div class="weight-sliders-row">
+              <div class="slider-box time-box">
+                <div class="slider-label-row">
+                  <span class="dim-badge time">⏱️ Time Weight (c_1)</span>
+                  <span id="valWeightTime" class="slider-num">0.33</span>
+                </div>
+                <input type="range" id="sliderWeightTime" min="0" max="100" value="33" class="w-slider slider-time">
+              </div>
+              <div class="slider-box energy-box">
+                <div class="slider-label-row">
+                  <span class="dim-badge energy">🔋 Energy Weight (c_2)</span>
+                  <span id="valWeightEnergy" class="slider-num">0.33</span>
+                </div>
+                <input type="range" id="sliderWeightEnergy" min="0" max="100" value="33" class="w-slider slider-energy">
+              </div>
+              <div class="slider-box risk-box">
+                <div class="slider-label-row">
+                  <span class="dim-badge risk">🛡️ Risk Weight (c_3)</span>
+                  <span id="valWeightRisk" class="slider-num">0.34</span>
+                </div>
+                <input type="range" id="sliderWeightRisk" min="0" max="100" value="34" class="w-slider slider-risk">
+              </div>
+            </div>
+          </div>
+
           <div class="arena-header">
             <div class="control-selects">
               <label for="mapSelect" class="ctrl-label">Environment:</label>
@@ -50,7 +105,7 @@
                 <option value="open_highway">Open 7D Non-Stationary Terrain</option>
               </select>
 
-              <label for="driftSelect" class="ctrl-label">Preference Drift:</label>
+              <label for="driftSelect" id="driftLabel" class="ctrl-label">Preference Drift:</label>
               <select id="driftSelect">
                 <optgroup label="✅ TRAINED ON (In-Distribution)">
                   <option value="battery">Battery Depletion (Energy Dominance)</option>
@@ -97,6 +152,28 @@
             </div>
           </div>
 
+          <!-- Interactive Map Builder & Fixed Shapes Toolbar -->
+          <div class="map-editor-bar">
+            <div class="editor-subgroup">
+              <span class="editor-label">🛠️ Map Editor:</span>
+              <button id="btnToolDrawWall" class="btn-editor-tool active" title="Click or drag on grid to place obstacle walls">✏️ Draw Wall</button>
+              <button id="btnToolEraseWall" class="btn-editor-tool" title="Click or drag to remove walls">🧹 Erase</button>
+              <button id="btnToolSetStart" class="btn-editor-tool" title="Click grid to relocate Start position">🚩 Set Start</button>
+              <button id="btnToolSetGoal" class="btn-editor-tool" title="Click grid to relocate Goal position">🎯 Set Goal</button>
+            </div>
+            <div class="editor-subgroup">
+              <span class="editor-label">🧱 Fixed Shapes (Escapeable @ H=8):</span>
+              <button id="btnStampMiniUTrap" class="btn-editor-tool btn-shape" title="Stamp 4-cell deep, 10-cell wide U-trap that H=8 search reliably escapes from">Mini U-Trap [D=4]</button>
+              <button id="btnStampVWedge" class="btn-editor-tool btn-shape" title="Stamp 5-cell Chevron V-Wedge that H=8 search reliably loops around">V-Wedge [D=5]</button>
+              <button id="btnStampBaffle" class="btn-editor-tool btn-shape" title="Stamp 8-cell Baffle Ridge barrier">Baffle Ridge [L=8]</button>
+              <button id="btnStampGateway" class="btn-editor-tool btn-shape" title="Stamp barrier wall with 2-cell Gateway aperture">Gate Chokepoint</button>
+            </div>
+            <div class="editor-subgroup action-tools">
+              <button id="btnClearWalls" class="btn-editor-tool btn-danger-tool" title="Remove all obstacle walls">🧼 Clear Walls</button>
+              <button id="btnResetBiomes" class="btn-editor-tool" title="Reset back to standard Multi-Terrain Biomes">🔄 Reset Biomes</button>
+            </div>
+          </div>
+
           <!-- HTML5 Canvas Arena -->
           <div class="canvas-wrapper">
             <canvas id="gridCanvas" width="600" height="600"></canvas>
@@ -114,10 +191,40 @@
 
           <!-- Playback Controls Bar -->
           <div class="playback-bar">
-            <button id="btnPlay" class="btn-ctrl btn-primary">▶ Play</button>
-            <button id="btnPrev" class="btn-ctrl">⏮ Step</button>
-            <button id="btnNext" class="btn-ctrl">⏭ Step</button>
-            <button id="btnReset" class="btn-ctrl">↺ Reset</button>
+            <!-- Replay Controls -->
+            <div id="replayControlsGroup" class="controls-subgroup">
+              <button id="btnPlay" class="btn-ctrl btn-primary">▶ Play</button>
+              <button id="btnPrev" class="btn-ctrl">⏮ Step</button>
+              <button id="btnNext" class="btn-ctrl">⏭ Step</button>
+              <button id="btnReset" class="btn-ctrl">↺ Reset</button>
+            </div>
+
+            <!-- Live Online Controls (Visible in Live Mode) -->
+            <div id="liveControlsGroup" class="controls-subgroup" style="display: none;">
+              <button id="btnLiveStep" class="btn-ctrl btn-live-step" title="Run 1 real-time PyTorch inference step">▶ Step Live (1 Online Step)</button>
+              <button id="btnLiveRun" class="btn-ctrl btn-primary" title="Continuously run online live inference">▶▶ Run Live</button>
+              <button id="btnLivePause" class="btn-ctrl" style="display: none;">⏸ Pause Live</button>
+              <button id="btnLiveSimAll" class="btn-ctrl btn-secondary" title="Simulate entire mission live on neural models">⚡ Full Live Mission</button>
+              <button id="btnLiveReset" class="btn-ctrl">↺ Reset Agent</button>
+            </div>
+
+            <button id="btnAudio" class="btn-ctrl btn-audio" title="Toggle Futuristic Audio SFX">🔇 Audio: Off</button>
+
+            <div id="scrubberGroup" class="scrubber-group">
+              <input type="range" id="stepScrubber" min="0" max="144" value="0">
+              <span id="stepLabel" class="step-label">Step 0 / 144</span>
+            </div>
+
+            <div class="speed-group">
+              <span class="speed-label">Speed:</span>
+              <select id="speedSelect" class="speed-select">
+                <option value="120">0.5x</option>
+                <option value="70" selected>1.0x</option>
+                <option value="35">2.0x</option>
+                <option value="15">Max</option>
+              </select>
+            </div>
+          </div>
             <button id="btnAudio" class="btn-ctrl btn-audio" title="Toggle Futuristic Audio SFX">🔇 Audio: Off</button>
 
             <div class="scrubber-group">

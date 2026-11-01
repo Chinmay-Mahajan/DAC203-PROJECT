@@ -42,6 +42,7 @@ class TrueCostOracle:
         """Single-source shortest paths backwards from goal to all nodes for each objective."""
         dists = {obj: {} for obj in range(COST_DIM)}
         
+        wall_cells = getattr(self.graph, 'wall_cells', set())
         for obj in range(COST_DIM):
             pq = [(0.0, self.goal)]
             dists[obj][self.goal] = 0.0
@@ -52,12 +53,16 @@ class TrueCostOracle:
                 d, curr = heapq.heappop(pq)
                 if d > dists[obj][curr]:
                     continue
+                if curr in wall_cells:
+                    continue
                 
                 # Check all incoming edges to curr
                 r, c = curr
                 for action, (dr, dc) in ACTION_DELTAS.items():
                     u = (r - dr, c - dc)
                     if 0 <= u[0] < self.graph.height and 0 <= u[1] < self.graph.width:
+                        if u in wall_cells:
+                            continue
                         # Edge (u, curr) exists in forward graph
                         cost = float(self.graph.get_true_cost(u, curr)[obj])
                         new_d = d + cost

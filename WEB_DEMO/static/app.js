@@ -73,6 +73,61 @@
   const stepLabel = document.getElementById('stepLabel');
   const speedSelect = document.getElementById('speedSelect');
 
+  // DOM Elements - Operating Modes
+  const btnModeReplay = document.getElementById('btnModeReplay');
+  const btnModeLive = document.getElementById('btnModeLive');
+  const liveBadge = document.getElementById('liveBadge');
+  const driftLabel = document.getElementById('driftLabel');
+
+  // DOM Elements - Live Weight Controller
+  const liveWeightPanel = document.getElementById('liveWeightPanel');
+  const sliderWeightTime = document.getElementById('sliderWeightTime');
+  const sliderWeightEnergy = document.getElementById('sliderWeightEnergy');
+  const sliderWeightRisk = document.getElementById('sliderWeightRisk');
+  const valWeightTime = document.getElementById('valWeightTime');
+  const valWeightEnergy = document.getElementById('valWeightEnergy');
+  const valWeightRisk = document.getElementById('valWeightRisk');
+
+  // DOM Elements - Map Builder & Shapes
+  const btnToolDrawWall = document.getElementById('btnToolDrawWall');
+  const btnToolEraseWall = document.getElementById('btnToolEraseWall');
+  const btnToolSetStart = document.getElementById('btnToolSetStart');
+  const btnToolSetGoal = document.getElementById('btnToolSetGoal');
+  const btnStampMiniUTrap = document.getElementById('btnStampMiniUTrap');
+  const btnStampVWedge = document.getElementById('btnStampVWedge');
+  const btnStampBaffle = document.getElementById('btnStampBaffle');
+  const btnStampGateway = document.getElementById('btnStampGateway');
+  const btnClearWalls = document.getElementById('btnClearWalls');
+  const btnResetBiomes = document.getElementById('btnResetBiomes');
+
+  // DOM Elements - Live Playback Bar
+  const replayControlsGroup = document.getElementById('replayControlsGroup');
+  const liveControlsGroup = document.getElementById('liveControlsGroup');
+  const btnLiveStep = document.getElementById('btnLiveStep');
+  const btnLiveRun = document.getElementById('btnLiveRun');
+  const btnLivePause = document.getElementById('btnLivePause');
+  const btnLiveSimAll = document.getElementById('btnLiveSimAll');
+  const btnLiveReset = document.getElementById('btnLiveReset');
+
+  // Live Online Inference State
+  let operatingMode = 'replay'; // 'replay' | 'live'
+  let activeTool = 'draw_wall';
+  let isMouseDownOnCanvas = false;
+  let liveWeights = [0.333, 0.333, 0.334];
+  let livePos = null;
+  let liveTrace = [];
+  let liveStepNum = 0;
+  let liveExpansions = 0;
+  let isLiveRunning = false;
+  let isLiveStepping = false;
+  let liveIntervalTimer = null;
+  let stagnantSteps = 0;
+  let bestDist = Infinity;
+  let wLastDeep = [0.333, 0.333, 0.334];
+  let stepsSinceDeep = 0;
+  let lastExpansions = 0;
+  let liveTelemetry = null;
+
   // DOM Elements - Telemetry HUD
   const hudDims = document.getElementById('hudDims');
   const hudGearVal = document.getElementById('hudGearVal');
@@ -168,6 +223,10 @@
   // Initialize App
   async function init() {
     setupTabs();
+    setupModeSwitch();
+    setupEditorToolbar();
+    setupLiveWeightControls();
+    setupLivePlaybackControls();
     setupEventListeners();
     setupLightbox();
 
@@ -290,6 +349,28 @@
 
     canvas.addEventListener('mousemove', handleCanvasHover);
     canvas.addEventListener('mouseleave', handleCanvasLeave);
+
+    canvas.addEventListener('mousedown', (e) => {
+      isMouseDownOnCanvas = true;
+      const pt = getGridCellFromEvent(e);
+      if (pt) applyToolAtCell(pt[0], pt[1]);
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (isMouseDownOnCanvas) {
+        isMouseDownOnCanvas = false;
+        triggerMapSync();
+      }
+    });
+
+    canvas.addEventListener('click', (e) => {
+      const pt = getGridCellFromEvent(e);
+      if (pt) {
+        applyToolAtCell(pt[0], pt[1]);
+        triggerMapSync();
+      }
+    });
+
     window.addEventListener('keydown', handleKeydown);
   }
 
@@ -425,13 +506,8 @@
 
   // Canvas Hover Inspector (Throttled & O(1) Wall Lookup)
   function handleCanvasHover(e) {
-    let meta;
-    if (isCustomGrid && customGridData) {
-      meta = customGridData.meta;
-    } else {
-      if (!db || !db.maps[currentMapKey]) return;
-      meta = db.maps[currentMapKey].meta;
-    }
+    const meta = getActiveMeta();
+    if (!meta) return;
 
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
@@ -446,26 +522,33 @@
     const r = Math.floor(my / cellH);
 
     if (r >= 0 && r < meta.height && c >= 0 && c < meta.width) {
+      if (isMouseDownOnCanvas && (activeTool === 'draw_wall' || activeTool === 'erase_wall')) {
+        applyToolAtCell(r, c);
+      }
+
       if (hoveredCell && hoveredCell[0] === r && hoveredCell[1] === c) {
         return;
       }
       hoveredCell = [r, c];
       const isWall = currentWallSet.has(`${r},${c}`);
-      const tType = meta.terrain[r][c];
+      const tType = (meta.terrain && meta.terrain[r]) ? meta.terrain[r][c] : 0;
       const tNames = {
         0: 'Highway (1.0x Cost)',
         1: 'Rough Terrain (1.8x Cost)',
         2: 'Marshland (2.5x Cost)',
         3: 'Hazard Zone (5.0x Cost)'
       };
-      const tName = isWall ? '⚠️ Impassable Barrier Wall (Zero Passage)' : (tNames[tType] || 'Standard Cell');
+      let tName = isWall ? '⚠️ Impassable Barrier Wall (Zero Passage)' : (tNames[tType] || 'Standard Cell');
+      if (activeTool && activeTool.startsWith('stamp_')) {
+        tName = `Click to Stamp ${activeTool.replace('stamp_', '').toUpperCase()} (Escapeable @ H=8)`;
+      }
       const dist = Math.abs(r - meta.goal[0]) + Math.abs(c - meta.goal[1]);
 
       if (cellTooltip) {
         cellTooltip.style.opacity = '1';
         cellTooltip.textContent = `(${r}, ${c}) | ${tName} | Goal Dist: ${dist} cells`;
       }
-      if (!isPlaying) {
+      if (!isPlaying && !isLiveRunning) {
         render();
       }
     }
@@ -704,9 +787,17 @@
     const mapData = db.maps[mapKey];
     document.getElementById('mapDesc').textContent = mapData.description;
 
+    if (!mapData.meta.originalWalls) {
+      mapData.meta.originalWalls = JSON.parse(JSON.stringify(mapData.meta.walls || []));
+    }
+
     updateTerrainCache(mapData.meta, mapData.meta.width, mapData.meta.height);
     updateDriftHUD();
-    setModel(modelSelect.value);
+    if (operatingMode === 'live') {
+      resetLiveAgent();
+    } else {
+      setModel(modelSelect.value);
+    }
   }
 
   function setModel(modelKey) {
@@ -819,6 +910,622 @@
     render();
   }
 
+  // Active Map Metadata Query Helper
+  function getActiveMeta() {
+    if (isCustomGrid && customGridData) {
+      return customGridData.meta;
+    }
+    if (db && db.maps && db.maps[currentMapKey]) {
+      return db.maps[currentMapKey].meta;
+    }
+    return { width: 60, height: 60, start: [0, 0], goal: [59, 59], walls: [], terrain: [] };
+  }
+
+  // Grid Cell Lookup From Canvas Event
+  function getGridCellFromEvent(e) {
+    const meta = getActiveMeta();
+    if (!meta) return null;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const mx = (e.clientX - rect.left) * scaleX;
+    const my = (e.clientY - rect.top) * scaleY;
+    const cellW = canvas.width / meta.width;
+    const cellH = canvas.height / meta.height;
+    const c = Math.floor(mx / cellW);
+    const r = Math.floor(my / cellH);
+    if (r >= 0 && r < meta.height && c >= 0 && c < meta.width) {
+      return [r, c];
+    }
+    return null;
+  }
+
+  // Fixed Shape Stampers (Reliably Escapeable with H=8 Lookahead)
+  function getShapeCells(shapeKey, r0, c0, W, H) {
+    const cells = [];
+    if (shapeKey === 'stamp_mini_u_trap') {
+      // 4-cell deep, 10-cell wide U-trap pocket: H=8 easily escapes out the North mouth
+      const botR = r0 + 2;
+      for (let c = c0 - 5; c <= c0 + 5; c++) {
+        cells.push([botR, c]);
+      }
+      for (let r = r0 - 2; r <= r0 + 2; r++) {
+        cells.push([r, c0 - 5]);
+        cells.push([r, c0 + 5]);
+      }
+    } else if (shapeKey === 'stamp_v_wedge') {
+      // 5-cell Chevron V-Wedge with apex pointing South at (r0+2, c0)
+      for (let i = 0; i <= 5; i++) {
+        cells.push([r0 + 2 - i, c0 - i]);
+        cells.push([r0 + 2 - i, c0 + i]);
+      }
+    } else if (shapeKey === 'stamp_baffle') {
+      // 8-cell Baffle Ridge barrier
+      for (let c = c0 - 4; c <= c0 + 4; c++) {
+        cells.push([r0, c]);
+      }
+    } else if (shapeKey === 'stamp_gateway') {
+      // Barrier line with 2-cell doorway aperture
+      for (let c = c0 - 6; c <= c0 + 6; c++) {
+        if (c !== c0 && c !== c0 + 1) {
+          cells.push([r0, c]);
+        }
+      }
+    }
+    return cells.filter(([r, c]) => r >= 0 && r < H && c >= 0 && c < W);
+  }
+
+  // Re-plan trajectories dynamically when obstacles or start/goal change
+  let syncDebounceTimer = null;
+  function triggerMapSync() {
+    if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = setTimeout(async () => {
+      const meta = getActiveMeta();
+      if (!meta) return;
+
+      if (operatingMode === 'live') {
+        resetLiveAgent();
+      } else {
+        if (hudStatusBanner) {
+          hudStatusBanner.textContent = '⚡ Re-planning optimal path around barrier walls...';
+        }
+        try {
+          const resp = await fetch('/api/custom_grid', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              width: meta.width,
+              height: meta.height,
+              map_type: mapSelect ? mapSelect.value : 'all_terrains',
+              drift: currentDriftKey,
+              model: currentModelKey,
+              seed: 777,
+              walls: meta.walls || [],
+              start: meta.start,
+              goal: meta.goal,
+              terrain: meta.terrain || null
+            })
+          });
+          const res = await resp.json();
+          if (res.status === 'success') {
+            isCustomGrid = true;
+            customGridData = res;
+            updateTerrainCache(res.meta, res.meta.width, res.meta.height);
+            maxSteps = res.sim.trace.length - 1;
+            stepScrubber.max = maxSteps;
+            currentStep = 0;
+            stepScrubber.value = 0;
+            if (hudStatusBanner) {
+              hudStatusBanner.textContent = `Path re-planned (${res.sim.total_steps} steps, ${res.sim.total_expansions} expansions). Walls strictly avoided!`;
+            }
+            render();
+          }
+        } catch (err) {
+          console.error('Failed to sync map modification:', err);
+        }
+      }
+    }, 150);
+  }
+
+  // Apply Current Editor Tool (Draw, Erase, Set Start/Goal, Stamp Shape)
+  function applyToolAtCell(r, c) {
+    const meta = getActiveMeta();
+    if (!meta || r < 0 || r >= meta.height || c < 0 || c >= meta.width) return;
+    const W = meta.width;
+    const H = meta.height;
+
+    if (activeTool === 'draw_wall') {
+      if ((r === meta.start[0] && c === meta.start[1]) || (r === meta.goal[0] && c === meta.goal[1])) return;
+      if (operatingMode === 'live' && livePos && r === livePos[0] && c === livePos[1]) return;
+      const key = `${r},${c}`;
+      if (!currentWallSet.has(key)) {
+        if (!meta.walls) meta.walls = [];
+        meta.walls.push([r, c]);
+        updateTerrainCache(meta, W, H);
+        render();
+      }
+    } else if (activeTool === 'erase_wall') {
+      const key = `${r},${c}`;
+      if (currentWallSet.has(key)) {
+        meta.walls = (meta.walls || []).filter(([wr, wc]) => !(wr === r && wc === c));
+        updateTerrainCache(meta, W, H);
+        render();
+      }
+    } else if (activeTool === 'set_start') {
+      meta.start = [r, c];
+      meta.walls = (meta.walls || []).filter(([wr, wc]) => !(wr === r && wc === c));
+      if (operatingMode === 'live') {
+        resetLiveAgent();
+      }
+      updateTerrainCache(meta, W, H);
+      render();
+      triggerMapSync();
+    } else if (activeTool === 'set_goal') {
+      meta.goal = [r, c];
+      meta.walls = (meta.walls || []).filter(([wr, wc]) => !(wr === r && wc === c));
+      updateTerrainCache(meta, W, H);
+      render();
+      triggerMapSync();
+    } else if (activeTool && activeTool.startsWith('stamp_')) {
+      const shapeCells = getShapeCells(activeTool, r, c, W, H);
+      if (!meta.walls) meta.walls = [];
+      const existing = new Set(meta.walls.map(([wr, wc]) => `${wr},${wc}`));
+      shapeCells.forEach(([sr, sc]) => {
+        if ((sr === meta.start[0] && sc === meta.start[1]) || (sr === meta.goal[0] && sc === meta.goal[1])) return;
+        if (operatingMode === 'live' && livePos && sr === livePos[0] && sc === livePos[1]) return;
+        const k = `${sr},${sc}`;
+        if (!existing.has(k)) {
+          meta.walls.push([sr, sc]);
+          existing.add(k);
+        }
+      });
+      updateTerrainCache(meta, W, H);
+      render();
+      triggerMapSync();
+    }
+  }
+
+  // Operating Mode Switch (Replay vs Live Online Mode)
+  function setupModeSwitch() {
+    if (btnModeReplay) {
+      btnModeReplay.addEventListener('click', () => setOperatingMode('replay'));
+    }
+    if (btnModeLive) {
+      btnModeLive.addEventListener('click', () => setOperatingMode('live'));
+    }
+  }
+
+  function setOperatingMode(mode) {
+    operatingMode = mode;
+    pause();
+    pauseLive();
+
+    if (mode === 'live') {
+      if (btnModeLive) btnModeLive.classList.add('active');
+      if (btnModeReplay) btnModeReplay.classList.remove('active');
+      if (liveBadge) liveBadge.style.display = 'inline-flex';
+      if (liveWeightPanel) liveWeightPanel.style.display = 'block';
+      if (replayControlsGroup) replayControlsGroup.style.display = 'none';
+      if (liveControlsGroup) liveControlsGroup.style.display = 'inline-flex';
+      if (driftSelect) driftSelect.disabled = true;
+      if (driftLabel) driftLabel.style.opacity = '0.5';
+
+      resetLiveAgent();
+    } else {
+      if (btnModeReplay) btnModeReplay.classList.add('active');
+      if (btnModeLive) btnModeLive.classList.remove('active');
+      if (liveBadge) liveBadge.style.display = 'none';
+      if (liveWeightPanel) liveWeightPanel.style.display = 'none';
+      if (replayControlsGroup) replayControlsGroup.style.display = 'inline-flex';
+      if (liveControlsGroup) liveControlsGroup.style.display = 'none';
+      if (driftSelect) driftSelect.disabled = false;
+      if (driftLabel) driftLabel.style.opacity = '1';
+
+      loadMap(currentMapKey);
+    }
+  }
+
+  // Map Builder & Shapes Toolbar Setup
+  function setupEditorToolbar() {
+    const toolButtons = [
+      { btn: btnToolDrawWall, tool: 'draw_wall' },
+      { btn: btnToolEraseWall, tool: 'erase_wall' },
+      { btn: btnToolSetStart, tool: 'set_start' },
+      { btn: btnToolSetGoal, tool: 'set_goal' },
+      { btn: btnStampMiniUTrap, tool: 'stamp_mini_u_trap' },
+      { btn: btnStampVWedge, tool: 'stamp_v_wedge' },
+      { btn: btnStampBaffle, tool: 'stamp_baffle' },
+      { btn: btnStampGateway, tool: 'stamp_gateway' }
+    ];
+
+    toolButtons.forEach(({ btn, tool }) => {
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        toolButtons.forEach(t => t.btn && t.btn.classList.remove('active'));
+        btn.classList.add('active');
+        activeTool = tool;
+        if (cellTooltip) {
+          cellTooltip.style.opacity = '1';
+          cellTooltip.textContent = `Tool Selected: ${tool.toUpperCase()}. Click or drag on grid to apply.`;
+        }
+      });
+    });
+
+    if (btnClearWalls) {
+      btnClearWalls.addEventListener('click', () => {
+        const meta = getActiveMeta();
+        meta.walls = [];
+        updateTerrainCache(meta, meta.width, meta.height);
+        render();
+        triggerMapSync();
+      });
+    }
+
+    if (btnResetBiomes) {
+      btnResetBiomes.addEventListener('click', () => {
+        const meta = getActiveMeta();
+        if (meta.originalWalls) {
+          meta.walls = JSON.parse(JSON.stringify(meta.originalWalls));
+        } else {
+          meta.walls = [];
+        }
+        meta.start = [0, 0];
+        meta.goal = [meta.height - 1, meta.width - 1];
+        if (operatingMode === 'live') {
+          resetLiveAgent();
+        }
+        updateTerrainCache(meta, meta.width, meta.height);
+        render();
+        triggerMapSync();
+      });
+    }
+  }
+
+  // Dynamic Live Preference Weight Controls
+  function setupLiveWeightControls() {
+    if (sliderWeightTime) {
+      sliderWeightTime.addEventListener('input', () => updateWeightsFromSliders('time'));
+    }
+    if (sliderWeightEnergy) {
+      sliderWeightEnergy.addEventListener('input', () => updateWeightsFromSliders('energy'));
+    }
+    if (sliderWeightRisk) {
+      sliderWeightRisk.addEventListener('input', () => updateWeightsFromSliders('risk'));
+    }
+
+    document.querySelectorAll('.btn-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const parts = btn.getAttribute('data-w').split(',').map(Number);
+        if (parts.length === 3) {
+          sliderWeightTime.value = Math.round(parts[0] * 100);
+          sliderWeightEnergy.value = Math.round(parts[1] * 100);
+          sliderWeightRisk.value = Math.round(parts[2] * 100);
+          updateWeightsFromSliders('preset');
+        }
+      });
+    });
+  }
+
+  function updateWeightsFromSliders(changedDim) {
+    let wt = parseInt(sliderWeightTime.value, 10);
+    let we = parseInt(sliderWeightEnergy.value, 10);
+    let wr = parseInt(sliderWeightRisk.value, 10);
+
+    if (changedDim === 'time') {
+      const rem = 100 - wt;
+      const oldSum = we + wr;
+      if (oldSum > 0) {
+        we = Math.round((we / oldSum) * rem);
+        wr = rem - we;
+      } else {
+        we = Math.floor(rem / 2);
+        wr = rem - we;
+      }
+    } else if (changedDim === 'energy') {
+      const rem = 100 - we;
+      const oldSum = wt + wr;
+      if (oldSum > 0) {
+        wt = Math.round((wt / oldSum) * rem);
+        wr = rem - wt;
+      } else {
+        wt = Math.floor(rem / 2);
+        wr = rem - wt;
+      }
+    } else if (changedDim === 'risk') {
+      const rem = 100 - wr;
+      const oldSum = wt + we;
+      if (oldSum > 0) {
+        wt = Math.round((wt / oldSum) * rem);
+        we = rem - wt;
+      } else {
+        wt = Math.floor(rem / 2);
+        we = rem - wt;
+      }
+    }
+
+    sliderWeightTime.value = wt;
+    sliderWeightEnergy.value = we;
+    sliderWeightRisk.value = wr;
+
+    const fTime = wt / 100;
+    const fEnergy = we / 100;
+    const fRisk = wr / 100;
+    liveWeights = [fTime, fEnergy, fRisk];
+
+    if (valWeightTime) valWeightTime.textContent = fTime.toFixed(2);
+    if (valWeightEnergy) valWeightEnergy.textContent = fEnergy.toFixed(2);
+    if (valWeightRisk) valWeightRisk.textContent = fRisk.toFixed(2);
+
+    if (hudPrefTime) hudPrefTime.style.width = `${fTime * 100}%`;
+    if (hudPrefEnergy) hudPrefEnergy.style.width = `${fEnergy * 100}%`;
+    if (hudPrefRisk) hudPrefRisk.style.width = `${fRisk * 100}%`;
+    if (hudValTime) hudValTime.textContent = fTime.toFixed(2);
+    if (hudValEnergy) hudValEnergy.textContent = fEnergy.toFixed(2);
+    if (hudValRisk) hudValRisk.textContent = fRisk.toFixed(2);
+
+    drawSimplexPoint(liveWeights);
+  }
+
+  // Live Playback Controls Setup
+  function setupLivePlaybackControls() {
+    if (btnLiveStep) {
+      btnLiveStep.addEventListener('click', () => {
+        pauseLive();
+        stepLiveOnline();
+      });
+    }
+    if (btnLiveRun) {
+      btnLiveRun.addEventListener('click', () => {
+        runLiveLoop();
+      });
+    }
+    if (btnLivePause) {
+      btnLivePause.addEventListener('click', () => {
+        pauseLive();
+      });
+    }
+    if (btnLiveReset) {
+      btnLiveReset.addEventListener('click', () => {
+        resetLiveAgent();
+      });
+    }
+    if (btnLiveSimAll) {
+      btnLiveSimAll.addEventListener('click', () => {
+        simulateAllLiveOnline();
+      });
+    }
+  }
+
+  function resetLiveAgent() {
+    pauseLive();
+    const meta = getActiveMeta();
+    livePos = [...meta.start];
+    liveTrace = [[...meta.start]];
+    liveStepNum = 0;
+    liveExpansions = 0;
+    stagnantSteps = 0;
+    bestDist = Math.abs(meta.start[0] - meta.goal[0]) + Math.abs(meta.start[1] - meta.goal[1]);
+    wLastDeep = [...liveWeights];
+    stepsSinceDeep = 0;
+    lastExpansions = 0;
+
+    if (hudStatusBanner) {
+      hudStatusBanner.textContent = 'Live Agent Ready at Start. Click [Step Live] or [Run Live].';
+    }
+    render();
+  }
+
+  function pauseLive() {
+    isLiveRunning = false;
+    if (liveIntervalTimer) {
+      clearInterval(liveIntervalTimer);
+      liveIntervalTimer = null;
+    }
+    if (btnLiveRun) btnLiveRun.style.display = 'inline-flex';
+    if (btnLivePause) btnLivePause.style.display = 'none';
+  }
+
+  function runLiveLoop() {
+    if (isLiveRunning) return;
+    isLiveRunning = true;
+    if (btnLiveRun) btnLiveRun.style.display = 'none';
+    if (btnLivePause) btnLivePause.style.display = 'inline-flex';
+
+    const intervalMs = Math.max(90, playbackSpeed * 2.5);
+    liveIntervalTimer = setInterval(async () => {
+      if (!isLiveRunning) return;
+      await stepLiveOnline();
+    }, intervalMs);
+  }
+
+  async function stepLiveOnline() {
+    if (isLiveStepping) return;
+    isLiveStepping = true;
+
+    const meta = getActiveMeta();
+    if (!livePos) {
+      livePos = [...meta.start];
+      liveTrace = [[...meta.start]];
+    }
+
+    if (livePos[0] === meta.goal[0] && livePos[1] === meta.goal[1]) {
+      pauseLive();
+      if (hudStatusBanner) {
+        hudStatusBanner.textContent = `🎯 Goal Reached in ${liveStepNum} steps (${liveExpansions} expansions)!`;
+      }
+      isLiveStepping = false;
+      return;
+    }
+
+    const payload = {
+      width: meta.width,
+      height: meta.height,
+      start: meta.start,
+      goal: meta.goal,
+      pos: livePos,
+      step: liveStepNum,
+      cum_expansions: liveExpansions,
+      weights: liveWeights,
+      model_key: currentModelKey === 'race_all' ? 'adaptive' : currentModelKey,
+      walls: meta.walls || [],
+      terrain: meta.terrain || null,
+      stagnant_steps: stagnantSteps,
+      best_dist: bestDist,
+      w_last_deep: wLastDeep,
+      steps_since_deep: stepsSinceDeep,
+      last_expansions: lastExpansions
+    };
+
+    try {
+      const resp = await fetch('/api/live_step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const res = await resp.json();
+      if (res.status === 'success') {
+        livePos = res.next_pos;
+        liveTrace.push(res.next_pos);
+        liveStepNum = res.step;
+        liveExpansions = res.cum_expansions;
+        stagnantSteps = res.stagnant_steps;
+        bestDist = res.best_dist;
+        wLastDeep = res.w_last_deep;
+        stepsSinceDeep = res.steps_since_deep;
+        lastExpansions = res.last_expansions;
+
+        liveTelemetry = res;
+        updateHUD(res);
+
+        if (btnAudio && isAudioEnabled) {
+          playGearSfx(res.lookahead_H);
+        }
+
+        render();
+
+        if (res.reached) {
+          pauseLive();
+          if (hudStatusBanner) {
+            hudStatusBanner.textContent = `🎯 Mission Succeeded! Reached Goal in ${liveStepNum} steps (${liveExpansions} expansions).`;
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Online live step failed:', err);
+    } finally {
+      isLiveStepping = false;
+    }
+  }
+
+  async function simulateAllLiveOnline() {
+    pauseLive();
+    const meta = getActiveMeta();
+    if (hudStatusBanner) {
+      hudStatusBanner.textContent = 'Simulating full mission live on PyTorch models...';
+    }
+
+    const payload = {
+      width: meta.width,
+      height: meta.height,
+      start: meta.start,
+      goal: meta.goal,
+      weights: liveWeights,
+      model_key: currentModelKey === 'race_all' ? 'adaptive' : currentModelKey,
+      walls: meta.walls || [],
+      terrain: meta.terrain || null
+    };
+
+    try {
+      const resp = await fetch('/api/live_run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const res = await resp.json();
+      if (res.status === 'success' && res.trace && res.trace.length > 0) {
+        liveTrace = res.trace.map(s => s.pos);
+        livePos = liveTrace[liveTrace.length - 1];
+        liveStepNum = res.total_steps;
+        liveExpansions = res.total_expansions;
+        const lastStepData = res.trace[res.trace.length - 1];
+        updateHUD(lastStepData);
+        if (hudStatusBanner) {
+          hudStatusBanner.textContent = `Live Simulation Complete: ${res.total_steps} steps | ${res.total_expansions} expansions | Reached: ${res.reached ? 'YES' : 'NO'}`;
+        }
+        render();
+      }
+    } catch (err) {
+      console.error('Live full run failed:', err);
+    }
+  }
+
+  function renderLiveMode(meta, cellW, cellH) {
+    if (liveTrace && liveTrace.length > 1) {
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = Math.max(2.5, cellW * 0.28);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < liveTrace.length; i++) {
+        const pt = liveTrace[i];
+        const px = (pt[1] + 0.5) * cellW;
+        const py = (pt[0] + 0.5) * cellH;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    if (livePos) {
+      const ax = (livePos[1] + 0.5) * cellW;
+      const ay = (livePos[0] + 0.5) * cellH;
+      const pulse = 1.0 + 0.18 * Math.sin(Date.now() / 200);
+
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.35)';
+      ctx.beginPath();
+      ctx.arc(ax, ay, cellW * 0.95 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(ax, ay, cellW * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    if (hoveredCell && activeTool) {
+      const [hr, hc] = hoveredCell;
+      const H = meta.height;
+      const W = meta.width;
+
+      if (activeTool.startsWith('stamp_')) {
+        const shapeCells = getShapeCells(activeTool, hr, hc, W, H);
+        ctx.fillStyle = 'rgba(168, 85, 247, 0.38)';
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 1.5;
+        for (const [r, c] of shapeCells) {
+          ctx.fillRect(c * cellW, r * cellH, cellW, cellH);
+          ctx.strokeRect(c * cellW, r * cellH, cellW, cellH);
+        }
+      } else if (activeTool === 'draw_wall') {
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.45)';
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(hc * cellW, hr * cellH, cellW, cellH);
+        ctx.strokeRect(hc * cellW, hr * cellH, cellW, cellH);
+      } else if (activeTool === 'erase_wall') {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(hc * cellW, hr * cellH, cellW, cellH);
+      }
+    }
+
+    stepLabel.textContent = `Live Step ${liveStepNum} | Expansions: ${liveExpansions}`;
+  }
+
   // Canvas Rendering Loop (GPU Single-Blit 60 FPS)
   function render() {
     if (!db && !isCustomGrid) return;
@@ -863,13 +1570,15 @@
     }
 
     // 4. Draw Model Paths & Agents
-    if (isRaceMode) {
+    if (operatingMode === 'live') {
+      renderLiveMode(meta, cellW, cellH);
+    } else if (isRaceMode) {
       renderRaceMode(mapData, cellW, cellH);
+      stepLabel.textContent = `Step ${currentStep} / ${maxSteps}`;
     } else {
       renderSingleModel(mapData, currentModelKey, cellW, cellH);
+      stepLabel.textContent = `Step ${currentStep} / ${maxSteps}`;
     }
-
-    stepLabel.textContent = `Step ${currentStep} / ${maxSteps}`;
   }
 
   function renderSingleModel(mapData, modelKey, cellW, cellH) {

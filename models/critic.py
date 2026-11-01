@@ -28,6 +28,7 @@ class ModelBasedDijkstraCritic:
 
         dists = {obj: {} for obj in range(COST_DIM)}
         
+        wall_cells = getattr(graph, 'wall_cells', set())
         for obj in range(COST_DIM):
             pq = [(0.0, graph.goal)]
             dists[obj][graph.goal] = 0.0
@@ -36,11 +37,15 @@ class ModelBasedDijkstraCritic:
                 d, curr = heapq.heappop(pq)
                 if d > dists[obj][curr]:
                     continue
+                if curr in wall_cells:
+                    continue
                 
                 r, c = curr
                 for action, (dr, dc) in ACTION_DELTAS.items():
                     u = (r - dr, c - dc)
                     if 0 <= u[0] < graph.height and 0 <= u[1] < graph.width:
+                        if u in wall_cells:
+                            continue
                         # Edge (u, curr) in forward direction
                         feat = graph.get_edge_features(u, curr)
                         pred_cost, _ = world_model.predict(feat)

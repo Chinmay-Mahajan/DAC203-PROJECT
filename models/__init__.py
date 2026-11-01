@@ -14,7 +14,7 @@ __all__ = [
 ]
 
 MODELS_DIR = os.path.dirname(os.path.abspath(__file__))
-WORLD_MODEL_CHECKPOINT_PATH = os.path.join(MODELS_DIR, "world_model_ensemble.pt")
+WORLD_MODEL_CHECKPOINT_PATH = os.path.join(MODELS_DIR, "world_model_ensemble_nonlinear.pt")
 DQN_CHECKPOINT_PATH = os.path.join(MODELS_DIR, "dqn_meta_controller.pt")
 PPO_CHECKPOINT_PATH = os.path.join(MODELS_DIR, "ppo_meta_controller.pt")
 
